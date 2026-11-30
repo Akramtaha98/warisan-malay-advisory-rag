@@ -1,6 +1,6 @@
 <div align="center">
 
-# Warisan
+# WaRiSAN
 
 ### Leakage-Aware Evaluation of Retrieval-Augmented LLMs for Malay Language Advisory QA
 
