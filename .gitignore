@@ -1,0 +1,24 @@
+# DBP records and anything derived from them must never be committed
+*.csv
+*.npy
+*.parquet
+*.jsonl
+contexts*.jsonl
+preds*.jsonl
+train_data*
+val_data*
+annotation_pack/
+key_PRIVATE*
+ratings_*
+*.safetensors
+*.bin
+*.gguf
+eval_out*/
+overlap_out/
+chroma_db/
+.env
+__pycache__/
+*.pyc
+# keep identifier-only manifests and aggregate results
+!manifests/*.txt
+!results/*.json

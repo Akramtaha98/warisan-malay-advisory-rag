@@ -1,0 +1,6 @@
+numpy
+scikit-learn
+sacrebleu
+FlagEmbedding
+openai
+matplotlib
