@@ -1,0 +1,23 @@
+== Answer quality (oracle / pool_retrieved): chrF, ROUGE-L, F1 with 95% bootstrap CI; and false-abstention rate
+oracle          B_base_ctx    n= 300  45.3[ 43.2, 47.4]  33.3[ 30.9, 35.7]  37.7[ 35.3, 40.1]  false-abstain 0.03
+                             nn_sim<0.90   n= 262 chrF 45.4
+                             nn_sim>=0.90  n=  38 chrF 45.0
+oracle          D_ft_ctx      n= 300 100.0[ 99.9,100.0]  99.9[ 99.9,100.0]  99.9[ 99.9,100.0]  false-abstain 0.00
+                             nn_sim<0.90   n= 262 chrF 100.0
+                             nn_sim>=0.90  n=  38 chrF 99.7
+pool_retrieved  A_base_noctx  n= 300  31.4[ 30.3, 32.6]  16.4[ 15.3, 17.5]  21.1[ 19.8, 22.4]  false-abstain 0.00
+                             nn_sim<0.90   n= 262 chrF 31.4
+                             nn_sim>=0.90  n=  38 chrF 31.7
+pool_retrieved  B_base_ctx    n= 300  43.4[ 41.4, 45.5]  30.5[ 28.3, 32.8]  35.2[ 32.9, 37.5]  false-abstain 0.05
+                             nn_sim<0.90   n= 262 chrF 43.4
+                             nn_sim>=0.90  n=  38 chrF 43.6
+pool_retrieved  C_ft_noctx    n= 300  21.7[ 20.1, 23.3]  15.5[ 13.8, 17.3]  17.7[ 16.0, 19.6]  false-abstain 0.03
+                             nn_sim<0.90   n= 262 chrF 22.1
+                             nn_sim>=0.90  n=  38 chrF 18.8
+pool_retrieved  D_ft_ctx      n= 300  99.0[ 97.9, 99.7]  98.8[ 97.5, 99.7]  98.8[ 97.6, 99.7]  false-abstain 0.01
+                             nn_sim<0.90   n= 262 chrF 99.4
+                             nn_sim>=0.90  n=  38 chrF 96.2
+
+== Abstention (positives = gold_removed + oos; predicted positive = abstention phrase)
+B_base_ctx    P 0.71 R 0.19 F1 0.30
+D_ft_ctx      P 0.98 R 0.96 F1 0.97

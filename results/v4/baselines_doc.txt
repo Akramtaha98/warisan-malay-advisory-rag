@@ -1,0 +1,14 @@
+Fetching 30 files:   0%|          | 0/30 [00:00<?, ?it/s]Fetching 30 files: 100%|██████████| 30/30 [00:00<00:00, 3355.89it/s]
+Loading weights:   0%|          | 0/391 [00:00<?, ?it/s]Loading weights: 100%|██████████| 391/391 [00:00<00:00, 8177.78it/s]
+pre tokenize:   0%|          | 0/5 [00:00<?, ?it/s]pre tokenize: 100%|██████████| 5/5 [00:00<00:00, 509.23it/s]
+Inference Embeddings:   0%|          | 0/5 [00:00<?, ?it/s]Inference Embeddings:  40%|████      | 2/5 [00:00<00:00,  5.63it/s]Inference Embeddings:  60%|██████    | 3/5 [00:00<00:00,  3.46it/s]Inference Embeddings:  80%|████████  | 4/5 [00:01<00:00,  2.90it/s]Inference Embeddings: 100%|██████████| 5/5 [00:01<00:00,  3.01it/s]Inference Embeddings: 100%|██████████| 5/5 [00:01<00:00,  3.23it/s]
+Loading weights:   0%|          | 0/393 [00:00<?, ?it/s]Loading weights: 100%|██████████| 393/393 [00:00<00:00, 19312.06it/s]
+full     dense          n=300 R@1=0.967 R@3=0.997 MRR=0.981 answer-copy chrF=97.5 [95.8,99.0] F1=97.6
+full     bm25           n=300 R@1=0.977 R@3=0.997 MRR=0.987 answer-copy chrF=98.2 [96.7,99.4] F1=98.3
+full     hybrid_rrf     n=300 R@1=0.973 R@3=1.000 MRR=0.986 answer-copy chrF=98.1 [96.6,99.4] F1=98.2
+full     hybrid_rerank  n=300 R@1=0.960 R@3=0.990 MRR=0.976 answer-copy chrF=97.2 [95.4,98.7] F1=97.0
+filtered dense          n=300 answer-copy chrF=28.2 [26.4,30.0] F1=22.8
+filtered bm25           n=300 answer-copy chrF=27.4 [25.7,29.2] F1=22.8
+filtered hybrid_rrf     n=300 answer-copy chrF=28.7 [26.9,30.5] F1=23.9
+filtered hybrid_rerank  n=300 answer-copy chrF=29.3 [27.5,31.2] F1=23.1
+wrote /home/akram/results_v4/baselines_doc.json

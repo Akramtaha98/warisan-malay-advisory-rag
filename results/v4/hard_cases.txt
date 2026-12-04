@@ -1,0 +1,60 @@
+== eval_out: abstention rate (strict phrase list) by max question-similarity of the shown references
+gold_removed   quartile 1 (sim 0.00-0.07) B_base_ctx n= 75 abstain 0.31
+gold_removed   quartile 1 (sim 0.00-0.07) D_ft_ctx   n= 75 abstain 1.00
+gold_removed   quartile 2 (sim 0.07-0.14) B_base_ctx n= 75 abstain 0.23
+gold_removed   quartile 2 (sim 0.07-0.14) D_ft_ctx   n= 75 abstain 0.97
+gold_removed   quartile 3 (sim 0.14-0.24) B_base_ctx n= 75 abstain 0.11
+gold_removed   quartile 3 (sim 0.14-0.24) D_ft_ctx   n= 75 abstain 0.96
+gold_removed   quartile 4 (sim 0.24-0.80) B_base_ctx n= 75 abstain 0.09
+gold_removed   quartile 4 (sim 0.24-0.80) D_ft_ctx   n= 75 abstain 0.89
+oracle         quartile 1 (sim 1.00-1.00) B_base_ctx n= 53 abstain 0.06
+oracle         quartile 1 (sim 1.00-1.00) D_ft_ctx   n= 53 abstain 0.00
+oracle         quartile 2 (sim 1.00-1.00) B_base_ctx n= 40 abstain 0.00
+oracle         quartile 2 (sim 1.00-1.00) D_ft_ctx   n= 40 abstain 0.00
+oracle         quartile 3 (sim 1.00-1.00) B_base_ctx n= 88 abstain 0.05
+oracle         quartile 3 (sim 1.00-1.00) D_ft_ctx   n= 88 abstain 0.01
+oracle         quartile 4 (sim 1.00-1.00) B_base_ctx n=119 abstain 0.02
+oracle         quartile 4 (sim 1.00-1.00) D_ft_ctx   n=119 abstain 0.00
+pool_retrieved quartile 1 (sim 0.03-1.00) B_base_ctx n= 57 abstain 0.05
+pool_retrieved quartile 1 (sim 0.03-1.00) D_ft_ctx   n= 57 abstain 0.05
+pool_retrieved quartile 2 (sim 1.00-1.00) B_base_ctx n= 38 abstain 0.05
+pool_retrieved quartile 2 (sim 1.00-1.00) D_ft_ctx   n= 38 abstain 0.00
+pool_retrieved quartile 3 (sim 1.00-1.00) B_base_ctx n= 86 abstain 0.03
+pool_retrieved quartile 3 (sim 1.00-1.00) D_ft_ctx   n= 86 abstain 0.01
+pool_retrieved quartile 4 (sim 1.00-1.00) B_base_ctx n=119 abstain 0.06
+pool_retrieved quartile 4 (sim 1.00-1.00) D_ft_ctx   n=119 abstain 0.00
+-- pool_retrieved: gold record is the top reference (rank 1) vs lower ranked (rank>1)
+gold_rank==1 B_base_ctx n=289 abstain 0.05
+gold_rank==1 D_ft_ctx   n=289 abstain 0.00
+gold_rank>1  B_base_ctx n= 11 abstain 0.00
+gold_rank>1  D_ft_ctx   n= 11 abstain 0.36
+== eval_out_doc: abstention rate (strict phrase list) by max question-similarity of the shown references
+gold_removed   quartile 1 (sim 0.00-0.09) B_base_ctx n= 75 abstain 0.23
+gold_removed   quartile 1 (sim 0.00-0.09) D_ft_ctx   n= 75 abstain 1.00
+gold_removed   quartile 2 (sim 0.09-0.15) B_base_ctx n= 75 abstain 0.09
+gold_removed   quartile 2 (sim 0.09-0.15) D_ft_ctx   n= 75 abstain 1.00
+gold_removed   quartile 3 (sim 0.15-0.23) B_base_ctx n= 75 abstain 0.12
+gold_removed   quartile 3 (sim 0.15-0.23) D_ft_ctx   n= 75 abstain 0.97
+gold_removed   quartile 4 (sim 0.23-0.74) B_base_ctx n= 75 abstain 0.11
+gold_removed   quartile 4 (sim 0.23-0.74) D_ft_ctx   n= 75 abstain 0.89
+oracle         quartile 1 (sim 1.00-1.00) B_base_ctx n= 72 abstain 0.01
+oracle         quartile 1 (sim 1.00-1.00) D_ft_ctx   n= 72 abstain 0.00
+oracle         quartile 2 (sim 1.00-1.00) B_base_ctx n= 74 abstain 0.04
+oracle         quartile 2 (sim 1.00-1.00) D_ft_ctx   n= 74 abstain 0.00
+oracle         quartile 3 (sim 1.00-1.00) B_base_ctx n=  0 abstain nan
+oracle         quartile 3 (sim 1.00-1.00) D_ft_ctx   n=  0 abstain nan
+oracle         quartile 4 (sim 1.00-1.00) B_base_ctx n=154 abstain 0.04
+oracle         quartile 4 (sim 1.00-1.00) D_ft_ctx   n=154 abstain 0.00
+pool_retrieved quartile 1 (sim 0.18-1.00) B_base_ctx n= 73 abstain 0.08
+pool_retrieved quartile 1 (sim 0.18-1.00) D_ft_ctx   n= 73 abstain 0.01
+pool_retrieved quartile 2 (sim 1.00-1.00) B_base_ctx n= 74 abstain 0.00
+pool_retrieved quartile 2 (sim 1.00-1.00) D_ft_ctx   n= 74 abstain 0.00
+pool_retrieved quartile 3 (sim 1.00-1.00) B_base_ctx n=  0 abstain nan
+pool_retrieved quartile 3 (sim 1.00-1.00) D_ft_ctx   n=  0 abstain nan
+pool_retrieved quartile 4 (sim 1.00-1.00) B_base_ctx n=153 abstain 0.04
+pool_retrieved quartile 4 (sim 1.00-1.00) D_ft_ctx   n=153 abstain 0.00
+-- pool_retrieved: gold record is the top reference (rank 1) vs lower ranked (rank>1)
+gold_rank==1 B_base_ctx n=290 abstain 0.04
+gold_rank==1 D_ft_ctx   n=290 abstain 0.00
+gold_rank>1  B_base_ctx n= 10 abstain 0.10
+gold_rank>1  D_ft_ctx   n= 10 abstain 0.10

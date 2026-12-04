@@ -1,0 +1,10 @@
+{
+ "train_examples": 6000,
+ "val_examples": 300,
+ "refusal_examples": 168,
+ "refusal_share": 0.028,
+ "excluded_ids": 3840,
+ "overlap_train_prompts_with_excluded": 0,
+ "sha256_train": "f4e08ea79278f24ee50690343a19d958ae590a23347843e88f5759836405ed75",
+ "sha256_val": "256e091d276cb6f6858b3050f6c998ed07d2e787ce8dbefe0c357bae0689fc14"
+}

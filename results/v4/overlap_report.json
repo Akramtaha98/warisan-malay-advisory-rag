@@ -1,0 +1,27 @@
+{
+ "train": {
+  "n_examples": 6000,
+  "refusal_examples": 168,
+  "template_think_share": 1.0
+ },
+ "cluster": {
+  "n": 300,
+  "question_exact_in_targets": 0,
+  "answer_exact_in_targets": 9,
+  "question_tfidf>=0.8_to_target": 0,
+  "any_target_overlap": 9,
+  "any_shown_overlap": 14,
+  "clean_ids_strict": 285,
+  "clean_ids_target_only": 291
+ },
+ "doc": {
+  "n": 300,
+  "question_exact_in_targets": 0,
+  "answer_exact_in_targets": 1,
+  "question_tfidf>=0.8_to_target": 0,
+  "any_target_overlap": 1,
+  "any_shown_overlap": 3,
+  "clean_ids_strict": 297,
+  "clean_ids_target_only": 299
+ }
+}

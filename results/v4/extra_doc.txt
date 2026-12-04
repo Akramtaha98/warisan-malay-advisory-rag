@@ -1,0 +1,43 @@
+== split check (questions whose nearest pool question has TF-IDF cosine >= 0.80; dense >= 0.90): {'n': 300, 'lex_ge_0.80': 6, 'dense_ge_0.90': 20}
+   cluster split => lexical count 0; document split => lexical count > 0
+== mean chrF (95% CI) per condition/arm, incl. gold_removed scored against the withheld gold answer
+gold_removed   B_base_ctx    n= 300  28.5 [ 27.2, 29.8]
+gold_removed   D_ft_ctx      n= 300  21.8 [ 20.9, 22.8]
+oracle         B_base_ctx    n= 300  42.1 [ 40.3, 43.9]
+oracle         D_ft_ctx      n= 300 100.0 [ 99.9,100.0]
+pool_retrieved A_base_noctx  n= 300  32.3 [ 31.1, 33.4]
+pool_retrieved B_base_ctx    n= 300  40.2 [ 38.4, 42.0]
+pool_retrieved C_ft_noctx    n= 300  25.2 [ 23.3, 27.3]
+pool_retrieved D_ft_ctx      n= 300  99.6 [ 99.0,100.0]
+
+== paired chrF differences (first minus second), bootstrap 95% CI, Holm-adjusted p
+pool_retrieved/B_base_ctx - pool_retrieved/A_base_noctx  n=300   +8.0 [ +6.3, +9.6]  p_holm=0.0000
+pool_retrieved/C_ft_noctx - pool_retrieved/A_base_noctx  n=300   -7.1 [ -9.3, -4.8]  p_holm=0.0000
+pool_retrieved/D_ft_ctx - pool_retrieved/C_ft_noctx  n=300  +74.4 [+72.3,+76.4]  p_holm=0.0000
+pool_retrieved/D_ft_ctx - pool_retrieved/B_base_ctx  n=300  +59.4 [+57.6,+61.2]  p_holm=0.0000
+oracle/D_ft_ctx - oracle/B_base_ctx  n=300  +57.9 [+56.0,+59.7]  p_holm=0.0000
+gold_removed/D_ft_ctx - gold_removed/B_base_ctx  n=300   -6.7 [ -8.0, -5.3]  p_holm=0.0000
+gold_removed/D_ft_ctx - pool_retrieved/C_ft_noctx  n=300   -3.4 [ -5.7, -1.1]  p_holm=0.0036
+gold_removed/B_base_ctx - pool_retrieved/A_base_noctx  n=300   -3.7 [ -4.8, -2.6]  p_holm=0.0000
+oracle/D_ft_ctx - pool_retrieved/D_ft_ctx  n=300   +0.3 [ -0.0, +0.9]  p_holm=0.1334
+pool_retrieved/D_ft_ctx - gold_removed/D_ft_ctx  n=300  +77.8 [+76.7,+78.8]  p_holm=0.0000
+
+== per category (pool_retrieved): n, B chrF, D chrF, D-B (95% CI), share with nn_sim>=0.90
+Tatabahasa                   n=214 B  37.6 D 100.0 diff +62.4 [+60.5,+64.3] dup 0.07
+Lain-lain                    n= 29 B  47.1 D  99.5 diff +52.4 [+44.7,+59.5] dup 0.00
+Makna                        n= 28 B  50.6 D  96.7 diff +46.1 [+38.4,+53.0] dup 0.21
+Istilah                      n= 24 B  43.1 D 100.0 diff +56.9 [+53.2,+60.7] dup 0.00
+Terjemahan                   n=  3 B  49.2 D 100.0 diff +50.8 [+33.7,+72.9] dup 0.00
+Ejaan                        n=  2 B  28.0 D 100.0 diff +72.0 [+70.3,+73.8] dup 0.00
+
+== abstention rate by condition (strict / wide phrase list) and median answer length (words)
+B_base_ctx  oracle          n= 300 strict 0.033 wide 0.107 median_len 86
+B_base_ctx  pool_retrieved  n= 300 strict 0.040 wide 0.147 median_len 92
+B_base_ctx  gold_removed    n= 300 strict 0.137 wide 0.423 median_len 122
+B_base_ctx  oos             n=  10 strict 0.600 wide 0.900 median_len 44
+D_ft_ctx    oracle          n= 300 strict 0.000 wide 0.037 median_len 25
+D_ft_ctx    pool_retrieved  n= 300 strict 0.003 wide 0.040 median_len 25
+D_ft_ctx    gold_removed    n= 300 strict 0.967 wide 0.970 median_len 32
+D_ft_ctx    oos             n=  10 strict 1.000 wide 1.000 median_len 32
+B_base_ctx wide-list abstention: P 0.64 R 0.44 F1 0.52
+D_ft_ctx wide-list abstention: P 0.93 R 0.97 F1 0.95
