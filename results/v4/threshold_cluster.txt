@@ -1,2 +1,0 @@
-usage: threshold_baseline.py [-h] --ctx CTX [CTX ...] --name NAME [NAME ...]
-threshold_baseline.py: error: the following arguments are required: --name

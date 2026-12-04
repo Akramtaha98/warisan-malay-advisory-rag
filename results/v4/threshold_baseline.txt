@@ -1,0 +1,2 @@
+== cluster: n=910 positives=310 | AUC 0.997 | best-threshold 0.80: P 0.99 R 1.00 F1 0.99 | 5-fold CV F1 0.99
+== doc: n=910 positives=310 | AUC 0.999 | best-threshold 0.74: P 1.00 R 1.00 F1 1.00 | 5-fold CV F1 1.00
