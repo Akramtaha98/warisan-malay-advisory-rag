@@ -19,6 +19,7 @@ rng = np.random.default_rng(3407)
 def load(path, key):
     d = pd.read_csv(path, encoding="utf-8-sig").set_index("code")
     d["arm"] = key["arm"]
+    d["item"] = key["item"].str.split("|").str[0]
     d["cond"] = key["item"].str.split("|").str[1]
     d["abstained"] = d[DIMS].isna().all(axis=1)
     partial = d[DIMS].isna().any(axis=1) & ~d["abstained"]
@@ -35,6 +36,18 @@ def boot_ci(x, n):
         return (np.nan, np.nan, np.nan)
     m = rng.choice(x, (n, len(x))).mean(1)
     return x.mean(), *np.percentile(m, [2.5, 97.5])
+
+
+def cluster_boot(df, col, n):
+    """Mean of `col` over answered rows, resampling QUESTIONS (items) with all raters' rows kept together."""
+    d = df[df[col].notna()]
+    if d.empty:
+        return (np.nan, np.nan, np.nan)
+    g = d.groupby("item")[col].agg(["sum", "count"])
+    sums, cnt = g["sum"].values.astype(float), g["count"].values.astype(float)
+    idx = rng.integers(0, len(g), (n, len(g)))
+    m = sums[idx].sum(1) / cnt[idx].sum(1)
+    return sums.sum() / cnt.sum(), *np.percentile(m, [2.5, 97.5])
 
 
 def qwk(x, y):
@@ -73,15 +86,15 @@ def main():
     rows = []
     for (cond, arm), g in pd.concat({"r1": r1, "r2": r2}, names=["rater"]).groupby(["cond", "arm"]):
         rec = {"cond": cond, "arm": arm, "n_per_rater": int(len(g) / 2)}
-        rec["abstain_rate"] = float(g.abstained.mean())
+        rec["abstain_rate"] = float(g.abstained.mean()); rec["answer_coverage"] = 1 - rec["abstain_rate"]
         for c in DIMS:
-            m, lo, hi = boot_ci(g[c].values, a.boot)
+            m, lo, hi = cluster_boot(g, c, a.boot)
             rec[c] = f"{m:.2f} [{lo:.2f},{hi:.2f}]" if not np.isnan(m) else "n/a"
             rec[c + "_n"] = int(g[c].notna().sum() / 2)
         rows.append(rec)
     T = pd.DataFrame(rows); S["by_cond_arm"] = rows
-    print("\n== Scores on answered rows (pooled over raters; bootstrap over rows)")
-    print(T[["cond", "arm", "n_per_rater", "abstain_rate"] + DIMS].to_string(index=False))
+    print("\n== Scores on answered rows (pooled over raters; bootstrap resamples questions, both raters kept together)")
+    print(T[["cond", "arm", "n_per_rater", "abstain_rate", "answer_coverage"] + DIMS].to_string(index=False))
     print("(scored rows per cell: see *_n in JSON; cells with <5 scored rows are descriptive only)")
 
     # 3. Was abstaining right? (per rater, abstained x should_have_abstained)
@@ -105,7 +118,12 @@ def main():
         S["ft_gold_removed_overabstention"] = {"r1_N": float((g1[YN] == "N").mean()), "r2_N": float((g2[YN] == "N").mean()),
                                                "both_N": float(((g1[YN] == "N") & (g2[YN] == "N")).mean()),
                                                "either_N": float(((g1[YN] == "N") | (g2[YN] == "N")).mean()), "n": int(len(g1))}
-        print("\n== Fine-tuned abstentions on gold-removed judged answerable:", json.dumps(S["ft_gold_removed_overabstention"]))
+        it = g1["item"].values; ok = lambda d: (d[YN].values == "N").astype(float)
+        a1, a2 = ok(g1), ok(g2); ix = rng.integers(0, len(it), (a.boot, len(it)))
+        S["ft_gold_removed_overabstention"]["ci95_items"] = {
+            "r1_N": list(np.percentile(a1[ix].mean(1), [2.5, 97.5])), "r2_N": list(np.percentile(a2[ix].mean(1), [2.5, 97.5])),
+            "mean_of_raters": list(np.percentile(((a1 + a2) / 2)[ix].mean(1), [2.5, 97.5]))}
+        print("\n== Fine-tuned abstentions on gold-removed judged answerable by an expert:", json.dumps(S["ft_gold_removed_overabstention"]))
 
     # 5. Answerability sheet
     if a.answer:

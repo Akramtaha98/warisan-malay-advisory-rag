@@ -60,7 +60,7 @@ Clean adapter (all evaluation records and near-duplicates excluded from training
 | 3 | A model-free baseline matches it | Retrieve-and-copy 97-99 on the full index; 27-29 when the gold record is filtered out |
 | 4 | Without context, fine-tuning hurts | Fine-tuned 21.7 / 25.2 vs base 31.4 / 32.3 |
 | 5 | Abstention is learned from 2.8% refusal examples | Gold-removed abstention 0.957 / 0.967 with them, **0.000 / 0.000** without (strict phrase list) |
-| 6 | A similarity threshold reproduces abstention | One-feature AUC 0.997 / 0.999 |
+| 6 | A similarity threshold separates the constructed conditions | One-feature in-sample AUC 0.997 / 0.999 (optimistic; the script also reports a grouped, in-fold check) |
 | 7 | Much of the abstention is over-abstention | Two Malay-language raters judged 71% (R1) and 86% (R2) of the fine-tuned model's gold-removed declines to be on questions an expert could answer; in a single-rater review of 100 items, 61% of declines were not strictly unanswerable from the shown references |
 
 Conclusion: reference-overlap gains on this kind of benchmark measure **answer availability**, and a gold-removed benchmark rewards over-abstention. Report a no-generator baseline, a threshold baseline and an expert answerability check next to any fine-tuned result.
@@ -169,7 +169,7 @@ python code/src/train_clean_adapter.py --data train_clean --out qwen_dbp_v4_clea
 | Generation | 2,048-token limit; outputs cut inside `<think>` are regenerated and the scorer refuses to run on them |
 | Embeddings | BGE-M3, recomputed from CSV text (shipped `*_embeddings.npy` files are not row-aligned) |
 | Base model / adapter | Qwen3-14B (4-bit) / rank-32 QLoRA |
-| Clean adapter | SHA-256 `1d79ad31…`; commit `02d268b` (results in `results/v4`) |
+| Adapters | clean adapter SHA-256 `1d79ad31…`; no-refusal adapter SHA-256 `591dbf1e5ee6…`; release tag `v1.0-paper` (results in `results/v4`) |
 | Provenance | `scripts/provenance.sh` records adapter identity, checksums and library versions |
 
 The 43-case deployment audit in the paper was run on an earlier adapter (v1-v3, incomplete provenance) and is reported as a qualitative failure taxonomy only.
@@ -184,7 +184,7 @@ python code/src/analyze_annotations.py --r1 rater1.csv --r2 rater2.csv --key key
   --answer answerability.csv --out ratings_summary.json --boot 10000
 ```
 
-Rows with all four scores empty are treated as declines. Raw rating files and the key are **not** released; only `ratings_summary.json` aggregates are.
+Rows with all four scores empty are treated as declines. Raw rating files and the key are **not** released; only the aggregates in `results/v4/ratings_summary.json` are. The rating pack shows raters the question, the official answer and the system answer, not the references shown to the model; passage-based answerability is checked separately (one rater).
 
 ## Data governance
 
@@ -193,7 +193,7 @@ Do **not** commit DBP text or anything derived from it: contexts, predictions, t
 ## Limitations
 
 - One generator family (Qwen3-14B), one adapter per configuration, one training seed, one decoding configuration.
-- Ratings cover 50 items per condition and model for two raters; agreement on whether to abstain is moderate (κ = 0.63); pooled rows are treated as independent; the answerability review has one rater and a non-random sample (upper half by similarity).
+- Ratings cover 50 items per condition and model for two raters; agreement on whether to abstain is moderate (κ = 0.63); intervals resample questions with both raters kept together; the answerability review has one rater and a non-random sample (upper half by similarity).
 - The refusal share was compared only at 2.8% and 0%.
 - Reference-overlap metrics under-credit paraphrase and saturate when the model copies; the abstention detector is phrase-based.
 - Similarity is lexical, so paraphrased duplicates are under-detected.
