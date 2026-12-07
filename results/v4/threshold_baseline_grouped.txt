@@ -1,0 +1,2 @@
+== cluster: n=910 positives=310 | in-sample AUC 0.997, threshold 0.80: P 0.99 R 1.00 F1 0.99 | grouped 5-fold (in-fold TF-IDF) AUC 0.977 F1 0.97 (folds 0.95, 1.00, 0.98, 0.96, 0.93)
+== doc: n=910 positives=310 | in-sample AUC 0.999, threshold 0.74: P 1.00 R 1.00 F1 1.00 | grouped 5-fold (in-fold TF-IDF) AUC 0.996 F1 0.98 (folds 0.98, 0.98, 1.00, 0.96, 0.98)
