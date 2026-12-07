@@ -64,11 +64,12 @@ def main():
             dec[code] = {"base": R.is_abstain(P[(i, c, "B_base_ctx")]["pred"]), "adapter": R.is_abstain(P[(i, c, "D_ft_ctx")]["pred"]),
                          "gate": bool(feat[(i, c)] <= thr)}
     codes = list(key.index); assert set(codes) <= set(dec), "some key rows have no matching split name"
-    def table(label):
+    def table(label, subset=None):
         out = {}
+        pool = codes if subset is None else [c for c in codes if c in subset]
         for sysn in ("base", "adapter", "gate"):
             ab = lambda cs: [float(dec[c][sysn]) for c in cs]
-            yes = [c for c in codes if label[c] == "yes"]; no = [c for c in codes if label[c] == "no"]; pa = [c for c in codes if label[c] == "partly"]
+            yes = [c for c in pool if label[c] == "yes"]; no = [c for c in pool if label[c] == "no"]; pa = [c for c in pool if label[c] == "partly"]
             out[sysn] = {"false_refusal_on_yes": rate(ab(yes)), "unsupported_answer_on_no": rate([1 - v for v in ab(no)]), "abstain_on_partly": rate(ab(pa))}
         return out
     cons = {c: (r1.loc[c, COL] if r1.loc[c, COL] == r2.loc[c, COL] else None) for c in codes}
@@ -76,7 +77,12 @@ def main():
     S["consensus_n"] = {"agreed": len(agreed), "disputed": len(codes) - len(agreed), "by_label": pd.Series(list(agreed.values())).value_counts().to_dict()}
     codes_all = codes
     codes = list(agreed); S["consensus"] = table(agreed)
+    codes = list(agreed)
+    gr = set(key.index[key.condition == "gold_removed"]); ct = set(key.index[key.condition == "pool_retrieved"])
+    S["consensus_gold_removed"] = table(agreed, gr); S["consensus_controls"] = table(agreed, ct)
+    S["consensus_gold_removed_n"] = pd.Series([v for c, v in agreed.items() if c in gr]).value_counts().to_dict()
     codes = codes_all
+    S["by_rater_gold_removed"] = {"r1": table(r1[COL].to_dict(), gr), "r2": table(r2[COL].to_dict(), gr)}
     S["by_rater"] = {"r1": table(r1[COL].to_dict()), "r2": table(r2[COL].to_dict())}
     S["gold_removed_label_distribution"] = {
         "r1": r1.loc[key.condition == "gold_removed", COL].value_counts().to_dict(), "r2": r2.loc[key.condition == "gold_removed", COL].value_counts().to_dict()}
