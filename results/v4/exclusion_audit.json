@@ -1,0 +1,16 @@
+{
+ "n_train_ids": 6000,
+ "splits": {
+  "cluster": {
+   "n_eval_ids": 300,
+   "train_eval_id_overlap": 0,
+   "note": "contexts.jsonl has no passage-id field (ref_ids/context_ids/shown_ids); (c) not computed"
+  },
+  "doc": {
+   "n_eval_ids": 300,
+   "train_eval_id_overlap": 0,
+   "note": "contexts.jsonl has no passage-id field (ref_ids/context_ids/shown_ids); (c) not computed"
+  }
+ },
+ "pass_question_exclusion": true
+}
