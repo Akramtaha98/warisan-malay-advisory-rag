@@ -60,7 +60,7 @@ Clean adapter (all evaluation records and near-duplicates excluded from training
 | 3 | A model-free baseline matches it | Retrieve-and-copy 97-99 on the full index; 27-29 when the gold record is filtered out |
 | 4 | Without context, fine-tuning hurts | Fine-tuned 21.7 / 25.2 vs base 31.4 / 32.3 |
 | 5 | Abstention is learned from 2.8% refusal examples | Gold-removed abstention 0.957 / 0.967 with them, **0.000 / 0.000** without (strict phrase list) |
-| 6 | A similarity threshold separates the constructed conditions | One-feature in-sample AUC 0.997 / 0.999 (optimistic; the script also reports a grouped, in-fold check) |
+| 6 | A similarity threshold separates the constructed conditions | One-feature AUC 0.997 / 0.999 in-sample; 0.977 / 0.996 with question-grouped cross-validation (F1 0.97 / 0.98) |
 | 7 | Much of the abstention is over-abstention | Two Malay-language raters judged 71% (R1) and 86% (R2) of the fine-tuned model's gold-removed declines to be on questions an expert could answer; in a single-rater review of 100 items, 61% of declines were not strictly unanswerable from the shown references |
 
 Conclusion: reference-overlap gains on this kind of benchmark measure **answer availability**, and a gold-removed benchmark rewards over-abstention. Report a no-generator baseline, a threshold baseline and an expert answerability check next to any fine-tuned result.
