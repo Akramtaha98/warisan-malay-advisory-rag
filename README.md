@@ -1,17 +1,17 @@
 <div align="center">
 
-# WaRiSAN
+# Warisan
 
-### Leakage-Aware Evaluation of Retrieval-Augmented LLMs for Malay Language Advisory QA
+### Leakage-Aware Evaluation of Retrieval-Augmented Language Models for Malay Language Advisory Question Answering
 
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](#quick-start)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Model](https://img.shields.io/badge/model-Qwen3--14B%20%2B%20QLoRA-blueviolet)](#evaluation-design)
 [![Language](https://img.shields.io/badge/language-Malay-orange)](#why-this-repository-exists)
-[![Status](https://img.shields.io/badge/paper-under%20review-lightgrey)](#citation)
+[![Status](https://img.shields.io/badge/paper-submitted%20to%20IEEE%20Access-lightgrey)](#citation)
 [![Data](https://img.shields.io/badge/DBP%20data-not%20included-red)](#data-governance)
 
-**Akram Taha Zeyad** · Lailatul Qadri Zakaria
+**Akram Taha Zeyad** ([ORCID 0009-0002-4020-8060](https://orcid.org/0009-0002-4020-8060)) · **Lailatul Qadri Zakaria**
 Center for Artificial Intelligence Technology (CAIT) · Faculty of Information Science and Technology (FTSM) · Universiti Kebangsaan Malaysia (UKM)
 
 </div>
@@ -19,17 +19,19 @@ Center for Artificial Intelligence Technology (CAIT) · Faculty of Information S
 ---
 
 > [!IMPORTANT]
-> **Data notice.** The question–answer records belong to Dewan Bahasa dan Pustaka (DBP) and are **not distributed** here. This repository contains code, prompts, identifier-only split manifests and aggregate results. Anyone who obtains the records from DBP can regenerate every split and table.
+> **Data notice.** The question-answer records belong to Dewan Bahasa dan Pustaka (DBP) and are **not distributed**. This repository holds code, prompts, identifier-only split manifests and aggregate results. Anyone who obtains the records from DBP can regenerate every split and table.
 
 ## Contents
 
 - [Why this repository exists](#why-this-repository-exists)
 - [Key findings](#key-findings)
 - [Evaluation design](#evaluation-design)
+- [Clean training protocol](#clean-training-protocol)
 - [Pipeline](#pipeline)
 - [Repository layout](#repository-layout)
 - [Quick start](#quick-start)
 - [Reproducibility](#reproducibility)
+- [Expert ratings](#expert-ratings)
 - [Data governance](#data-governance)
 - [Limitations](#limitations)
 - [Citation](#citation)
@@ -37,25 +39,31 @@ Center for Artificial Intelligence Technology (CAIT) · Faculty of Information S
 
 ## Why this repository exists
 
-Language-advisory corpora are internally repetitive: many records answer overlapping questions. A conventional evaluation that retrieves context from the training pool therefore measures something other than grounded reading. This repository provides a **leakage-aware evaluation harness** that separates three things a single score usually blends:
+Language-advisory corpora are repetitive: many records answer overlapping questions. A conventional evaluation that retrieves context from the training pool then measures something other than grounded reading, and near-duplicate questions cross a document-level split. This repository provides a **leakage-aware evaluation harness** that separates what a single score usually blends:
 
 | Question | How it is isolated |
 |---|---|
 | Can the model **read** a supplied answer? | `oracle` context |
 | Does the **end-to-end system** retrieve and answer? | `pool_retrieved` context |
-| Does the model **abstain** when evidence is missing? | `gold_removed` context |
+| Does the model **abstain** when evidence is missing? | `gold_removed` context (plus 10 out-of-scope questions) |
+
+It also ships two baselines that bound what the benchmark can show: a **retrieve-and-copy** baseline (no generator) and a **one-feature similarity threshold** for abstention.
 
 ## Key findings
 
-All numbers are from one fine-tuned adapter (single seed) with automatic metrics; see [Limitations](#limitations).
+Clean adapter (all evaluation records and near-duplicates excluded from training), one adapter per configuration, single seed, two 300-question test sets. chrF unless stated.
 
-| # | Finding | Evidence |
+| # | Finding | Evidence (cluster / document split) |
 |---|---|---|
-| 1 | Conventional "retrieve from the pool" sets rarely contain the answer | Gold answer verbatim in context for **5 of 300** items |
-| 2 | Document-level splits leak | **3.3%** of 2,000 held-out records have a near-duplicate question (TF-IDF cosine ≥ 0.80) |
-| 3 | Fine-tuning gains depend on answer availability | chrF **43.5 → 58.3** with the answer record present; fine-tuned model scores **36.0** with it removed, only **4.6** points above the same model with no context |
-| 4 | Fine-tuning alone adds little | **+0.1** chrF without context on the cluster split (not significant) |
-| 5 | The fine-tuned model does not abstain | **0.3%** of gold-removed questions, against 12–19% for the base model |
+| 1 | Conventional "retrieve from the pool" sets rarely contain the answer, and document-level splits leak | Gold answer verbatim in context for 5 of 300 items; 3.3% of 2,000 held-out records have a near-duplicate question (TF-IDF cosine ≥ 0.80) |
+| 2 | With the record in context the fine-tuned model is a faithful extractor | Fine-tuned 99.0 / 99.6 vs base 43.4 / 40.2 (pool-retrieved) |
+| 3 | A model-free baseline matches it | Retrieve-and-copy 97-99 on the full index; 27-29 when the gold record is filtered out |
+| 4 | Without context, fine-tuning hurts | Fine-tuned 21.7 / 25.2 vs base 31.4 / 32.3 |
+| 5 | Abstention is learned from 2.8% refusal examples | Gold-removed abstention 0.957 / 0.967 with them, **0.000 / 0.000** without (strict phrase list) |
+| 6 | A similarity threshold reproduces abstention | One-feature AUC 0.997 / 0.999 |
+| 7 | Much of the abstention is over-abstention | Two Malay-language raters judged 71% (R1) and 86% (R2) of the fine-tuned model's gold-removed declines to be on questions an expert could answer; in a single-rater review of 100 items, 61% of declines were not strictly unanswerable from the shown references |
+
+Conclusion: reference-overlap gains on this kind of benchmark measure **answer availability**, and a gold-removed benchmark rewards over-abstention. Report a no-generator baseline, a threshold baseline and an expert answerability check next to any fine-tuned result.
 
 ## Evaluation design
 
@@ -63,48 +71,65 @@ All numbers are from one fine-tuned adapter (single seed) with automatic metrics
 |---|---|
 | **Context conditions** | `oracle` (gold + 2 neighbours) · `pool_retrieved` (full collection) · `gold_removed` (gold and near-duplicates removed, plus 10 out-of-scope questions) |
 | **Arms** | **A** base, no context · **B** base, context · **C** fine-tuned, no context · **D** fine-tuned, context |
-| **Splits** | Duplicate-cluster-separated (primary) · document-level (secondary) |
+| **Splits** | Duplicate-cluster-separated (primary) · document-level (secondary), 300 questions each |
 | **Metrics** | chrF (primary) · ROUGE-L · token F1 · abstention P/R/F1 (strict and wide phrase lists) |
-| **Statistics** | 10,000-resample bootstrap CIs · paired bootstrap with Holm correction over 10 contrasts |
+| **Statistics** | 10,000-resample bootstrap CIs · paired bootstrap with Holm correction |
+| **Expert ratings** | Two raters, 200 rows each, blind to arm; correctness, completeness, evidence support, language (1-5); decline and should-have-abstained judgements |
+
+## Clean training protocol
+
+The training set is built from the `bge_m3_atomic` build (24,480 records) after removing every evaluation id (both splits and both test sets) and every record with TF-IDF similarity ≥ 0.80 to one. Result: 6,000 training and 300 validation examples, 1,500 steps (2 epochs), seed 3407, refusal share 2.8% (168 of 6,000; a refusal target only when the top neighbour similarity is below 0.72). The refusal ablation retrains with identical settings and no refusal examples.
 
 ## Pipeline
 
 ```mermaid
 flowchart LR
-    A[DBP export<br/>not distributed] --> B[Cluster split<br/>TF-IDF ≥ 0.80]
+    A[DBP export<br/>not distributed] --> B[Cluster split<br/>TF-IDF >= 0.80]
+    B --> T[Clean training set<br/>eval ids + near-duplicates removed]
+    T --> M[QLoRA adapter<br/>with / without refusals]
     B --> C[Build contexts<br/>oracle / pool / gold-removed]
     C --> D[Generate<br/>arms A-D via vLLM]
+    M --> D
     D --> E[Score<br/>chrF, ROUGE-L, F1]
     E --> F[Paired bootstrap<br/>+ Holm]
-    C --> G[Retrieval baselines<br/>dense, BM25, hybrid, rerank]
-    H[Training file] --> I[Overlap check<br/>clean subset]
-    I --> F
+    C --> G[Baselines<br/>retrieve-and-copy, similarity threshold]
+    D --> H[Blinded expert pack<br/>2 raters]
+    H --> F
 ```
 
 ## Repository layout
 
 ```text
 .
-├── src/
-│   ├── run_eval.py              build contexts, generate all arms, score
-│   ├── extra_analysis.py        paired contrasts, per-category, abstention (supports --only-ids)
-│   ├── check_overlap.py         training/test overlap check, writes clean item ids
-│   ├── retrieval_baselines.py   dense / BM25 / hybrid (RRF) / rerank + answer-copy baseline
-│   ├── make_annotation_pack.py  blinded expert-rating pack (annotators only)
-│   ├── analyze_annotations.py   weighted kappa and per-arm means from two raters
-│   ├── make_manifests.py        identifier-only split manifests
-│   └── fig_conditions.py        main results figure
-├── scripts/provenance.sh        adapter identity, file sizes, checksums, versions
-├── manifests/                   record identifiers per split (no text)
-├── results/                     aggregate scores only
-├── docs/RUN_ORDER.md            step-by-step run order on the GPU server
-├── requirements.txt
-└── LICENSE
+├── README.md
+├── manuscript/                  IEEE Access LaTeX source, figures and compiled PDF
+│   ├── main_ieee.tex  refs.bib  build.sh
+│   ├── figures/
+│   └── Manuscript_IEEE_Access.pdf
+├── submission/                  cover letter
+├── code/
+│   ├── src/
+│   │   ├── run_eval.py              build contexts, generate arms A-D, score
+│   │   ├── extra_analysis.py        paired contrasts, per-category, abstention (--only-ids for clean subsets)
+│   │   ├── check_overlap.py         training/test overlap check, writes clean item ids
+│   │   ├── retrieval_baselines.py   dense / BM25 / hybrid (RRF) / rerank + retrieve-and-copy baseline
+│   │   ├── threshold_baseline.py    one-feature TF-IDF similarity gate (AUC, F1, 5-fold CV)
+│   │   ├── build_clean_train.py     clean training set + identifier-only manifests
+│   │   ├── train_clean_adapter.py   QLoRA fine-tuning of Qwen3-14B (unsloth + trl)
+│   │   ├── make_annotation_pack.py  blinded expert-rating pack (annotators only)
+│   │   ├── analyze_annotations.py   agreement, scores by condition and arm, over-abstention
+│   │   ├── make_manifests.py        identifier-only split manifests
+│   │   ├── make_figures.py  fig_conditions.py
+│   ├── scripts/provenance.sh        adapter identity, file sizes, checksums, versions
+│   ├── docs/rater_instructions_v2.txt
+│   ├── requirements.txt  .gitignore  LICENSE
 ```
+
+The GitHub repository adds `manifests/` (record identifiers per split, no text) and `results/v4/` (aggregate results only).
 
 ## Quick start
 
-**Requirements:** Python 3.10+, a GPU server for BGE-M3 and vLLM, and the DBP export CSV files (obtained from DBP).
+**Requirements:** Python 3.10+, a GPU server for BGE-M3 and vLLM, and the DBP export files (from DBP).
 
 ```bash
 git clone https://github.com/Akramtaha98/warisan-malay-advisory-rag.git
@@ -113,52 +138,66 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Serve the base model and the LoRA adapter with vLLM (OpenAI-compatible endpoint, port 8000), then run:
+Serve the base model and adapter with vLLM (OpenAI-compatible endpoint, port 8000), then:
 
 ```bash
 # 1. build contexts, generate arms A-D, score
-python src/run_eval.py --help
+python code/src/run_eval.py --help
 
 # 2. paired contrasts, per-category and abstention analysis
-python src/extra_analysis.py \
-  --preds eval_out/preds.jsonl --ctx eval_out/contexts.jsonl --out eval_out/extra.json
+python code/src/extra_analysis.py --preds eval_out/preds.jsonl --ctx eval_out/contexts.jsonl --out eval_out/extra.json
 
-# 3. training/test overlap check, then re-run analysis on the clean subset
-python src/check_overlap.py --train <train_data.jsonl> \
-  --ctx eval_out/contexts.jsonl --name cluster --out overlap_out
-python src/extra_analysis.py \
-  --preds eval_out/preds.jsonl --ctx eval_out/contexts.jsonl \
+# 3. training/test overlap check, then the clean subset
+python code/src/check_overlap.py --train <train_data.jsonl> --ctx eval_out/contexts.jsonl --name cluster --out overlap_out
+python code/src/extra_analysis.py --preds eval_out/preds.jsonl --ctx eval_out/contexts.jsonl \
   --only-ids overlap_out/clean_ids_cluster.txt --out eval_out/extra_clean.json
 
-# 4. retrieval and answer-copy baselines
-python src/retrieval_baselines.py \
-  --export <export_dir> --ctx eval_out/contexts.jsonl --out eval_out/baselines.json --rerank
-```
+# 4. baselines
+python code/src/retrieval_baselines.py --export <export_dir> --ctx eval_out/contexts.jsonl --out eval_out/baselines.json --rerank
+python code/src/threshold_baseline.py --ctx eval_out/contexts.jsonl eval_out_doc/contexts.jsonl --name cluster doc
 
-The complete sequence, including the expert-annotation step, is in [`docs/RUN_ORDER.md`](docs/RUN_ORDER.md).
+# 5. clean retrain (GPU)
+python code/src/build_clean_train.py --export <export_dir> --emb <embeddings.npy> --eval-ctx eval_out/contexts.jsonl eval_out_doc/contexts.jsonl --out train_clean
+python code/src/train_clean_adapter.py --data train_clean --out qwen_dbp_v4_clean
+```
 
 ## Reproducibility
 
 | Item | Setting |
 |---|---|
-| Split and sampling seed | 3407 |
-| Context sampling seed | 13 |
-| Max generation length | 2,048 tokens; outputs truncated inside `<think>` are dropped and re-run |
-| Embeddings | BGE-M3, re-computed from CSV text (shipped `*_embeddings.npy` files are not row-aligned) |
+| Split, training and sampling seed | 3407 (context sampling seed 13) |
+| Generation | 2,048-token limit; outputs cut inside `<think>` are regenerated and the scorer refuses to run on them |
+| Embeddings | BGE-M3, recomputed from CSV text (shipped `*_embeddings.npy` files are not row-aligned) |
 | Base model / adapter | Qwen3-14B (4-bit) / rank-32 QLoRA |
-| Provenance | `scripts/provenance.sh` records adapter identity, file sizes, SHA-256 checksums and library versions |
+| Clean adapter | SHA-256 `1d79ad31…`; commit `02d268b` (results in `results/v4`) |
+| Provenance | `scripts/provenance.sh` records adapter identity, checksums and library versions |
+
+The 43-case deployment audit in the paper was run on an earlier adapter (v1-v3, incomplete provenance) and is reported as a qualitative failure taxonomy only.
+
+## Expert ratings
+
+Run the pack and analysis in this order (annotators receive `ratings_template.csv` only; the blinding key stays with the first author):
+
+```bash
+python code/src/make_annotation_pack.py --ctx eval_out/contexts.jsonl --preds eval_out/preds.jsonl --out annotation_pack
+python code/src/analyze_annotations.py --r1 rater1.csv --r2 rater2.csv --key key_PRIVATE.csv \
+  --answer answerability.csv --out ratings_summary.json --boot 10000
+```
+
+Rows with all four scores empty are treated as declines. Raw rating files and the key are **not** released; only `ratings_summary.json` aggregates are.
 
 ## Data governance
 
-Do **not** commit DBP text or anything derived from it: contexts, predictions, training files, embeddings or annotation packs. The `.gitignore` blocks these by default. Only `manifests/*.txt` (identifiers) and `results/*.json` (aggregates) are tracked.
+Do **not** commit DBP text or anything derived from it: contexts, predictions, training files, embeddings, rating files or annotation packs. `.gitignore` blocks these by default. Only `manifests/*.txt` (identifiers) and `results/**/*.json|txt` (aggregates) are tracked.
 
 ## Limitations
 
-- One adapter, one training seed, one generator family (Qwen3-14B), one decoding configuration.
-- Automatic reference-overlap metrics only; expert ratings are specified but not yet collected.
-- The adapter may have seen some evaluation items in training; adapter-versus-base differences are upper bounds until the clean-subset analysis is reported.
-- Gold-removed unanswerability is assumed from the removal rule and not manually verified, so abstention rates are lower bounds.
-- Retrieval components (reranker, query expansion, context threshold) are not ablated.
+- One generator family (Qwen3-14B), one adapter per configuration, one training seed, one decoding configuration.
+- Ratings cover 50 items per condition and model for two raters; agreement on whether to abstain is moderate (κ = 0.63); pooled rows are treated as independent; the answerability review has one rater and a non-random sample (upper half by similarity).
+- The refusal share was compared only at 2.8% and 0%.
+- Reference-overlap metrics under-credit paraphrase and saturate when the model copies; the abstention detector is phrase-based.
+- Similarity is lexical, so paraphrased duplicates are under-detected.
+- The retrieval components (reranker, query expansion, context threshold) and the templated reasoning text are not ablated; no Malay-adapted or commercial baseline was run.
 
 ## Citation
 
@@ -168,12 +207,12 @@ Do **not** commit DBP text or anything derived from it: contexts, predictions, t
   author  = {Zeyad, Akram Taha and Zakaria, Lailatul Qadri},
   journal = {IEEE Access},
   year    = {2026},
-  note    = {Under review}
+  note    = {Submitted}
 }
 ```
 
 ## License and contact
 
-Code is released under the [MIT License](LICENSE). The DBP records are not covered by this license.
+Code is released under the [MIT License](LICENSE). The DBP records are not covered by it.
 
-**Akram Taha Zeyad** · akram.t.zeyad@uotechnology.edu.iq
+**Akram Taha Zeyad** · akram.t.zeyad@uotechnology.edu.iq · [ORCID](https://orcid.org/0009-0002-4020-8060)

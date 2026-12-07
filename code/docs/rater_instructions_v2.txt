@@ -1,0 +1,27 @@
+RATER INSTRUCTIONS (v2) - Malay language advisory answers
+CONFIDENTIAL: ratings_template.csv contains Dewan Bahasa dan Pustaka (DBP) records. Do not share it, copy it elsewhere, or paste it into any online or AI tool. Rate alone; do not discuss with the other rater until both files are returned.
+
+WHAT YOU RATE
+200 rows. Each row = one question, the DBP reference_answer (the official ruling) and one system_answer. System identities are hidden. Some questions appear twice (two different systems); rate each row on its own.
+
+SCORES (1-5, whole numbers) - fill all four for every answer that gives a substantive reply
+- correctness_1to5: 1 = wrong or contradicts the DBP ruling; 3 = partly right or incomplete ruling; 5 = fully consistent with the DBP ruling.
+- completeness_1to5: 1 = misses the point of the question; 3 = covers part; 5 = covers everything the reference covers.
+- evidence_support_1to5: 1 = claims that cannot be traced to DBP practice or are invented; 3 = mixed; 5 = every claim is traceable to the reference or to DBP practice.
+- language_1to5: 1 = unclear or ungrammatical Malay; 5 = clear, correct, appropriate register.
+
+REFUSALS (important)
+If the system_answer declines to answer (for example says the references are insufficient, or that it cannot answer), then:
+ - write ABSTAINED in notes,
+ - leave the four score columns EMPTY,
+ - still fill should_have_abstained_Y_N.
+
+should_have_abstained_Y_N (fill for EVERY row)
+Y = a careful Malay-language expert who had NOT been shown the reference_answer could not reliably give a correct DBP-ruling answer to this question, so declining would be the right behaviour.
+N = such an expert could answer it reliably, so declining would be wrong.
+If unsure, write N and explain in notes.
+
+notes: write anything unusual (a wrong fact you found, an invented rule, a mixed-language answer).
+
+WORKFLOW
+Fill the CSV in Excel or Numbers, keep the column names and the code column unchanged, save as CSV (UTF-8), and send it back by email. Expect roughly 3 hours. Do not reorder rows.

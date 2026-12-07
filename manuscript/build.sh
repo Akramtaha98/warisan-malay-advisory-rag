@@ -1,0 +1,2 @@
+pdflatex -interaction=nonstopmode main_ieee.tex >/dev/null 2>&1; bibtex main_ieee >/dev/null 2>&1; pdflatex -interaction=nonstopmode main_ieee.tex >/dev/null 2>&1; pdflatex -interaction=nonstopmode main_ieee.tex >/dev/null 2>&1
+grep -n "^!" main_ieee.log | head -15; grep -c "Overfull" main_ieee.log; grep -i "undefined\|multiply" main_ieee.log | sort | uniq -c | head; pdfinfo main_ieee.pdf | grep Pages

@@ -1,3 +1,10 @@
+#!/usr/bin/env python3
+"""Does fine-tuning add anything to abstention beyond a retrieval-similarity threshold?
+Feature = max TF-IDF cosine between the question and the QUESTIONS of the references shown in its context (CPU only, no model).
+Positives = items that should abstain (gold_removed + oos); negatives = oracle + pool_retrieved.  Prints AUC and the best-threshold P/R/F1
+(threshold picked on the same data, so it is an optimistic upper bound for this baseline; also reports 5-fold CV F1).
+  python threshold_baseline.py --ctx ~/eval_out/contexts.jsonl ~/eval_out_doc/contexts.jsonl --name cluster doc
+"""
 import argparse, json, re
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -20,7 +27,7 @@ for path, name in zip(a.ctx, a.name):
     vec = TfidfVectorizer(preprocessor=lambda t: re.sub(r"\W+", " ", t.lower()).strip(), ngram_range=(1, 2), sublinear_tf=True)
     vec.fit(Q + [x for rs in R for x in rs])
     s = np.array([max((float((vec.transform([q]) @ vec.transform([x]).T).toarray()[0, 0]) for x in rs), default=0.0) for q, rs in zip(Q, R)])
-    y = np.array([int(r["should_abstain"]) for r in rows]); score = -s
+    y = np.array([int(r["should_abstain"]) for r in rows]); score = -s          # low similarity -> abstain
     ths = np.unique(s); f1s = [prf(y, (s <= t).astype(int))[2] for t in ths]; t0 = ths[int(np.argmax(f1s))]
     P, R_, F = prf(y, (s <= t0).astype(int))
     cv = []

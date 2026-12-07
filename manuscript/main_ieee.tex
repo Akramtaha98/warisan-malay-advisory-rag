@@ -1,0 +1,803 @@
+\documentclass{ieeeaccess}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{booktabs,array,tabularx,multirow}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{bm}
+\makeatletter
+\AtBeginDocument{\DeclareMathVersion{bold}
+\SetSymbolFont{operators}{bold}{T1}{times}{b}{n}
+\SetSymbolFont{NewLetters}{bold}{T1}{times}{b}{it}
+\SetMathAlphabet{\mathrm}{bold}{T1}{times}{b}{n}
+\SetMathAlphabet{\mathit}{bold}{T1}{times}{b}{it}
+\SetMathAlphabet{\mathbf}{bold}{T1}{times}{b}{n}
+\SetMathAlphabet{\mathtt}{bold}{OT1}{pcr}{b}{n}
+\SetSymbolFont{symbols}{bold}{OMS}{cmsy}{b}{n}
+\renewcommand\boldmath{\@nomath\boldmath\mathversion{bold}}}
+\makeatother
+\graphicspath{{figures/}}
+\lstset{basicstyle=\ttfamily\scriptsize,breaklines=true,frame=single,columns=fullflexible}
+\definecolor{pend}{HTML}{B8433A}
+\newcommand{\todo}[1]{{\color{pend}\textbf{[TODO: #1]}}}
+\newcommand{\pending}{\textcolor{pend}{\textit{pending}}}
+
+\begin{document}
+\history{Date of publication xxxx 00, 0000, date of current version xxxx 00, 0000.}
+\doi{10.1109/ACCESS.2026.0000000}
+
+\title{Leakage-Aware Evaluation of Retrieval-Augmented Language Models for Malay Language Advisory Question Answering}
+\author{\uppercase{Akram Taha Zeyad}\authorrefmark{1,2} AND \uppercase{Lailatul Qadri Zakaria}\authorrefmark{1}}
+\address[1]{Center for Artificial Intelligence Technology (CAIT), Faculty of Information Science and Technology, Universiti Kebangsaan Malaysia, 43600 Bangi, Selangor, Malaysia}
+\address[2]{Network Engineering Department, University of Technology-Iraq, Baghdad, Iraq}
+\tfootnote{This work was supported by the Center for Artificial Intelligence Technology (CAIT), Faculty of Information Science and Technology (FTSM), Universiti Kebangsaan Malaysia (UKM).}
+
+\markboth
+{Zeyad and Zakaria: Leakage-Aware Evaluation of Retrieval-Augmented Language Models for Malay Advisory QA}
+{Zeyad and Zakaria: Leakage-Aware Evaluation of Retrieval-Augmented Language Models for Malay Advisory QA}
+
+\corresp{Corresponding author: Akram Taha Zeyad (e-mail: akram.t.zeyad@uotechnology.edu.iq; ORCID: 0009-0002-4020-8060).}
+
+\begin{abstract}
+Questions about correct Malay usage have one institutional authority, Dewan Bahasa dan Pustaka (DBP), whose advisory service has produced tens of thousands of question--answer records. We build a retrieval-augmented assistant on these records (dense retrieval, a QLoRA-tuned Qwen3-14B and an evidence-only answer policy) and ask how such a system should be evaluated. A conventional ``retrieve from the training pool'' test set rarely contains the answer, and near-duplicate questions cross a document-level split (3.3\% of 2{,}000 held-out records at TF-IDF cosine $\geq 0.80$). We therefore train a clean adapter that excludes every evaluation record and its near-duplicates, and test it on two 300-question splits under three context conditions. When the answer record is in the context, the fine-tuned model reproduces it almost exactly (chrF 99.0 and 99.6; base model 43.4 and 40.2), but a retrieve-and-copy baseline with no generator reaches chrF 97--99, so this gain is faithful extraction rather than added knowledge. Without context the fine-tuned model is worse than the base model (21.7 vs 31.4; 25.2 vs 32.3). When the answer record is removed it declines 96--97\% of questions (base model: 14--18\%). A refusal ablation shows this behaviour is taught by only 2.8\% refusal training examples: without them the model declines no gold-removed question under the strict phrase list (5--6\% under a wider list). However, a one-feature TF-IDF similarity threshold separates answerable from unanswerable questions almost perfectly (AUC $\geq$ 0.997), and two Malay-language raters judged that 71--86\% of the fine-tuned model's declines were on questions an expert could answer. On gold-removed questions the fine-tuned model gave an answer to only 1 of 50 rated items, whereas the base model gave answers to 71\% and scored 3.28 of 5 on correctness; on pool-retrieved questions it scored 5.00 against 4.73. Gold-removed benchmarks therefore reward over-abstention, and reference-overlap gains measure answer availability. A leakage-aware design, a no-generator baseline, a threshold baseline and a human answerability check should accompany any such claim. Results come from one adapter and one seed; inter-rater agreement was high on scores (weighted $\kappa$ 0.90--0.94) and moderate on whether to abstain ($\kappa$ 0.63).
+\end{abstract}
+
+\begin{keywords}
+Abstention, evaluation leakage, grounded question answering, low-resource languages, Malay, parameter-efficient fine-tuning, retrieval-augmented generation.
+\end{keywords}
+
+\titlepgskip=-21pt
+\maketitle
+
+\section{Introduction}
+Language-advisory services answer questions such as ``Is \textit{menyiram} or \textit{menjirus} correct?'', ``What is the approved term for this concept?'' or ``Why is this sentence ungrammatical?''. For Malay, the reference authority is Dewan Bahasa dan Pustaka (DBP), the national language and literary agency. Its advisory service answers questions from the public, students, writers and officials; staff time is limited and many questions recur in different wording. The accumulated records are therefore a natural knowledge base for an assistant that can answer routine questions quickly and send difficult ones to staff.
+
+General-purpose language models answer such questions fluently, but two properties of the setting make fluency insufficient. First, the answer must agree with a specific authority, not with general usage on the web. Second, an unsupported answer given confidently is worse than no answer, because users read it as official guidance. Retrieval-augmented generation (RAG) \cite{lewis2020rag} supplies authoritative passages and so addresses the first property; whether a model uses those passages faithfully, and declines when they do not contain the answer, is the second. Fine-tuning can improve both, and recent work treats retrieval and fine-tuning as complementary rather than competing \cite{ovadia2024finetuning,zhang2024raft}.
+
+\paragraph{What this paper does.} We report a system built on this idea and, more importantly, what we learned about how it should be evaluated. Preparing a held-out evaluation, we found that the obvious construction (retrieve context for each test question from the training pool, excluding the test record) yields contexts that almost never contain the answer, and that near-duplicate records survive a document-level split. We then trained an adapter from which every evaluation record and its near-duplicates are excluded, and evaluated it with three context conditions and two simple baselines: retrieve-and-copy, which returns the top retrieved answer without any generator, and a similarity threshold, which abstains when no retrieved question resembles the query. The fine-tuned model proves to be a faithful extractor that abstains reliably, and both baselines match it on this benchmark. A refusal ablation shows where the abstention comes from, and two expert raters show that much of it is over-abstention. We argue that the benchmark, and others built the same way, measures answer availability and not added knowledge.
+
+\paragraph{Research questions.}
+\begin{description}[leftmargin=1.2em,itemsep=2pt]
+  \item[RQ1] How much of a conventional ``retrieve from the training pool'' evaluation set can support grounded answering, and how much is leaked by near-duplicates?
+  \item[RQ2] How should an evaluation be organised so that grounded reading, end-to-end retrieval and abstention are measured separately?
+  \item[RQ3] When training overlap is removed, what does fine-tuning add beyond retrieval, where does its abstention come from, and does it add anything that a retrieve-and-copy baseline or a similarity threshold does not?
+  \item[RQ4] What failures does a deployed system of this kind show that keyword screening misses?
+\end{description}
+
+\paragraph{Contributions.}
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+  \item A grounded-QA system for an authority corpus (Section~\ref{sec:system}) and a clean-training protocol that excludes all evaluation records and near-duplicates from fine-tuning (Section~\ref{sec:contam}).
+  \item A leakage-aware audit of the evaluation data (RQ1) whose failure pattern generalises to any evaluation that retrieves from the training pool (Section~\ref{sec:eval}).
+  \item An evaluation design (RQ2) with three context conditions, four arms, a duplicate-cluster-separated split, and two baselines that bound what the benchmark can show: retrieve-and-copy and a similarity threshold (Sections~\ref{sec:design} and \ref{sec:results}).
+  \item Evidence (RQ3) that the clean fine-tuned model is a faithful extractor (chrF 99--100 when the record is in context), is worse than the base model without context, and abstains on 96--97\% of gold-removed questions, that this abstention is taught by 2.8\% refusal examples (a refusal ablation), but that retrieve-and-copy and a similarity gate reproduce these gains.
+  \item Expert ratings by two Malay-language raters and a human answerability review (RQ3), which show that 71--86\% of the fine-tuned model's declines on gold-removed questions concern questions an expert could answer, so the gold-removed benchmark rewards over-abstention (Section~\ref{sec:ratings}).
+  \item A deployment audit and failure taxonomy (RQ4) from a 43-case hard exam (Section~\ref{sec:audit}).
+\end{enumerate}
+\paragraph{What is and is not established.} The leakage measurements, the clean-training protocol, the controlled comparison, the clean-subset analysis, the baselines, the refusal ablation and the abstention diagnostics are measured on one adapter per configuration (single seed) and two 300-question test sets. The expert ratings cover 50 gold-removed and 50 pool-retrieved questions per model and two raters, and the answerability review covers 100 items with one rater. The deployment audit was run on an earlier adapter and is reported as a qualitative failure taxonomy. A retrieval-component ablation and a Malay-adapted baseline are not part of this study.
+
+\paragraph{Paper outline.} Section~\ref{sec:related} reviews related work. Section~\ref{sec:data} describes the data, Section~\ref{sec:system} the system, Section~\ref{sec:eval} the leakage audit, and Section~\ref{sec:design} the evaluation design. Section~\ref{sec:results} reports training and the controlled comparison, Section~\ref{sec:audit} the deployment audit, and Sections~\ref{sec:discussion}--\ref{sec:conclusion} discuss limits and conclude. The appendices give prompts, hyper-parameters, a worked data example, an evaluation checklist and a glossary.
+
+%==================================================================
+\section{Related Work}\label{sec:related}
+\paragraph{Retrieval-augmented generation.}
+RAG conditions a generator on retrieved passages \cite{lewis2020rag}. Refinements include retrieval on demand with self-critique \cite{asai2024selfrag}, hypothetical-document query expansion for zero-shot dense retrieval \cite{gao2023hyde}, and fine-tuning the generator to ignore distractor passages \cite{zhang2024raft}. We use hypothetical documents only when first-pass retrieval is weak, and we train on contexts that contain distractors (Section~\ref{sec:build}).
+
+\paragraph{Retrieval versus fine-tuning.}
+Ovadia et al.~\cite{ovadia2024finetuning} find retrieval generally stronger than unsupervised fine-tuning for injecting knowledge. Our fine-tuning is not meant to memorise authority rulings but to teach a behaviour: use the references, reason briefly, abstain when they are insufficient. Section~\ref{sec:results} tests whether it does so beyond what a retriever and a similarity gate provide. This distinction decides the evaluation: the fine-tuned model must be compared with and without retrieval, and under conditions where the answer is and is not in the context (Section~\ref{sec:design}). A model that has memorised rulings and a model that reads references well can obtain similar overlap scores on a poorly built set, which is the trap Section~\ref{sec:eval} documents. In earlier work we formalised four failure modes of RAG (missing retrieval, context noise, formatting errors and hallucination despite retrieval) and piloted a two-stage LoRA framework against them on Arabic and Malay XQuAD with mT5-base \cite{zeyad2026limits}; the present paper moves to an authority corpus and asks how such gains should be measured without leakage.
+
+\paragraph{Embeddings, reranking and adaptation.}
+BGE-M3 provides multilingual dense, sparse and multi-vector retrieval \cite{chen2024bgem3}; the BGE rerankers provide cross-encoder scoring \cite{xiao2024cpack}. LoRA \cite{hu2022lora} and QLoRA \cite{dettmers2023qlora} adapt large models through small trainable matrices over a frozen, optionally quantised, base; we adapt Qwen3 \cite{yang2025qwen3}.
+
+\paragraph{Evaluating grounded generation.}
+Attribution to sources \cite{gao2023alce}, reference-free RAG metrics \cite{es2024ragas} and LLM judges \cite{zheng2023judge} are widely used, each with known biases (for example, judges can prefer longer or more fluent answers). In our own earlier work a small local judge could not reliably detect unsupported sentences inserted into answers, and its agreement with human raters was weak \cite{zeyad2026judge}. We therefore pair automatic measures with expert review and treat reference overlap as secondary, because answers in our corpus are short and paraphrase-prone (Section~\ref{sec:corpus}).
+
+\paragraph{Leakage and contamination in evaluation.}
+A recurring concern is that test items overlap with training or retrieval material. Liu et al.~\cite{liu2026seedrg} show that many RAG benchmarks contain questions answerable from a model's parametric memory, so that retrieval is not needed, and propose generating benchmarks to avoid this. Han et al.~\cite{han2025stc} describe search-time contamination, where a search-based agent retrieves a source containing the test question or a near-duplicate with its answer. Spiesberger et al.~\cite{spiesberger2026soft} argue that semantic duplicates of test data in training corpora, which they call soft contamination, are hard to detect and confound apparent gains. Our setting differs from web-scale contamination: the corpus is small, curated and internally repetitive, so overlap can be measured directly against the retrieval pool, and the pool itself is the knowledge source. We therefore measure overlap lexically, validate the similarity threshold against answer agreement, and build a split that removes it (Section~\ref{sec:eval}).
+
+\paragraph{Evaluating RAG and abstention.}
+Surveys of RAG evaluation catalogue retrieval metrics, generation metrics and the benchmarks that combine them \cite{yu2024ragsurvey,gan2025ragsurvey}. Generator-focused benchmarks have begun to measure over-abstention, the rate at which models decline although the context suffices \cite{itai2026litrag}. We adopt the same pair of measures, abstention precision and recall on unanswerable items and false abstention on answerable ones, for an authority corpus in a low-resource language. We add two reference points that bound what such a benchmark can show: a retrieve-and-copy system with no generator, and a one-feature similarity threshold for abstention.
+
+\paragraph{Malay and Indonesian.}
+Malay resources for model evaluation are growing: MalayMMLU is a multitask benchmark for the language \cite{poh2024malaymmlu}, MyCulture evaluates knowledge of Malaysian culture in Malay \cite{hew2025myculture}, and MaLLaM is a Malaysia-focused pretrained model family \cite{zolkepli2024mallam}. Work on Malay RAG and question answering is sparser. Wahid et al.~\cite{wahid2025mcq} compare non-grounded prompting with RAG for curriculum-aligned question generation for Malaysian secondary mathematics, and Lim et al.~\cite{lim2024malayhistory} build multilingual question answering for Malaysian history. For the related language Indonesian, Christian et al.~\cite{christian2025indoragqa} study adaptive retrieval for question answering. None of the works we found addresses an authority corpus of language-usage rulings together with leakage-aware splitting, training-set exclusion, abstention, and no-generator and threshold baselines (Table~\ref{tab:gap}). We did not run a systematic literature search; the statement reflects the sources we found.
+
+\begin{table*}[t]
+\centering\small
+\caption{Positioning against related work. Marks show what each line of work addresses; marks reflect what each cited work reports, as far as we found; our row states what this paper delivers.}\label{tab:gap}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.1cm}cccc>{\raggedright\arraybackslash}X@{}}
+\toprule
+Work & Malay & Authority corpus & Leakage audit & Abstention & Focus \\
+\midrule
+Lewis et al.~\cite{lewis2020rag}; Zhang et al.~\cite{zhang2024raft} & -- & -- & -- & -- & RAG; retrieval-aware fine-tuning \\
+Liu et al.~\cite{liu2026seedrg}; Han et al.~\cite{han2025stc} & -- & -- & \checkmark & -- & Benchmark and search-time leakage \\
+Itai et al.~\cite{itai2026litrag} & -- & -- & -- & \checkmark & Generator and over-abstention benchmark \\
+Poh et al.~\cite{poh2024malaymmlu}; Hew et al.~\cite{hew2025myculture} & \checkmark & -- & -- & -- & Malay knowledge benchmarks \\
+Wahid et al.~\cite{wahid2025mcq}; Lim et al.~\cite{lim2024malayhistory} & \checkmark & -- & -- & -- & Malay RAG and QA applications \\
+\textbf{This paper} & \checkmark & \checkmark & \checkmark & \checkmark & Leakage-aware evaluation of an advisory RAG system; clean training, retrieve-and-copy and similarity-threshold baselines \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+%==================================================================
+\section{Task and Data}\label{sec:data}
+\subsection{The advisory task}
+Advisory questions fall into categories used by the service itself (Appendix~\ref{app:glossary}): grammar (\textit{Tatabahasa}), terminology (\textit{Istilah}), meaning (\textit{Makna}), spelling (\textit{Ejaan}), translation (\textit{Terjemahan}) and other (\textit{Lain-lain}). A good answer states the ruling, gives a short justification or example, and cites the authority (for example a dictionary or grammar book) where the service does. The system's task is: given a user question, return an answer grounded in advisory records, or state that the records are insufficient.
+
+\subsection{Source records and builds}
+The knowledge base is the DBP advisory data (a system export supplied by DBP under a project agreement): question--answer records with a category label. Several builds exist in the project and must be distinguished (Table~\ref{tab:builds}). The documentation of the deployed system reports a 33{,}320-document collection, which matches the \texttt{clean\_atomic} embedding build; we have not established which records it adds to the 24{,}480-record \texttt{bge\_m3\_atomic} build. Every experiment in Sections~\ref{sec:eval}--\ref{sec:results} uses the 24{,}480-record build (retrieval pool and test items); the 33{,}320-document collection is the deployed index and enters only the deployment audit; the adapter's training examples come from the \texttt{clean\_atomic} build (at most 6{,}000 examples).
+
+\begin{table}[t]
+\centering\small
+\caption{Data builds in the project (record counts from the exported files).}\label{tab:builds}
+\resizebox{\columnwidth}{!}{\begin{tabular}{@{}lrl@{}}
+\toprule
+Build & Records & Use in this paper \\
+\midrule
+Full export & 31{,}279 & raw advisory records \\
+\texttt{bge\_m3\_atomic} & 24{,}480 & retrieval pool for the analyses in Section~\ref{sec:eval} \\
+\texttt{clean\_atomic} (embeddings) & 33{,}320 & deployed collection per documentation; not analysed \\
+Held-out test export & 2{,}000 & near-duplicate analysis (subset of the 24{,}480) \\
+Fine-tuning set (repository) & 6{,}000 / 300 / 300 & train / validation / evaluation items \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Corpus statistics}\label{sec:corpus}
+All 24{,}480 records parse into the category--question--answer structure and all are labelled Malay. Source labels differ in capitalisation (for example \textit{Istilah} and \textit{istilah}); after merging by case, grammar dominates the collection with 12{,}771 records, followed by terminology (3{,}890), meaning (3{,}319), other (3{,}200), translation (566) and spelling (378); 356 records carry other labels (Fig.~\ref{fig:cats}a). The 300-item evaluation set (Fig.~\ref{fig:cats}b) has 160 grammar, 41 meaning, 41 terminology, 40 other, 14 translation and 4 spelling items; the last two categories are too small for inference and are reported descriptively.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_categories.pdf}
+\caption{Category distribution. (a) The 24{,}480-record collection with labels merged by case. (b) The 300-item evaluation set.}\label{fig:cats}
+\end{figure}
+
+\paragraph{Lengths.} Questions are short (median 15 words; 10th and 90th percentiles 5 and 43) and answers shorter still (median 22 words; percentiles 7 and 63). Answer length varies by category (Fig.~\ref{fig:lenbycat}): spelling and translation answers are shortest (medians 15 and 17 words), meaning answers longest (27). Because many answers are one or two sentences, word-overlap metrics are noisy and a single differently-worded sentence can halve a score; this motivates key-term matching and expert ratings (Section~\ref{sec:design}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_lenbycat.pdf}
+\caption{Answer length by category in the collection (words).}\label{fig:lenbycat}
+\end{figure}
+
+\paragraph{Redundancy.} The collection is internally repetitive. Of 24{,}480 records there are 24{,}228 distinct normalised questions; 493 records share a question with at least one other record (largest group: four records). There are 23{,}147 distinct normalised answers, and 2{,}169 records (8.9\%) share an answer with another record, typically standard replies. Redundancy is what makes near-duplicate leakage likely (Section~\ref{sec:eval}).
+
+\paragraph{Structure and content.} About 10.4\% of questions are multi-part (two or more numbered sub-questions), and 5.7\% of evaluation questions are. Answers frequently cite authorities: 8.4\% mention the dictionary \textit{Kamus Dewan}, 4.8\% the grammar \textit{Tatabahasa Dewan}, and 2.8\% a page number. About 0.8\% of answers contain Arabic-script (Jawi) text and 3.1\% of questions mention English or \textit{Inggeris}, reflecting borrowed words and translation queries; the pipeline has not been evaluated separately on these subsets (Section~\ref{sec:discussion}).
+
+\subsection{Training-set construction}\label{sec:build}
+Training examples are built by a script (Fig.~\ref{alg:build}, Fig.~\ref{fig:buildflow}). Records are split by document identifier \emph{before} contexts are built, and for every split the context is retrieved from the \emph{training} pool only (BGE-M3, L2-normalised), so a test question's own record never appears in its context. Most training examples show the gold record plus its two nearest neighbours in random order, with a target of a short reasoning block in \texttt{<think>} tags followed by the answer. In the remaining examples the gold record is removed and the target is a fixed statement that the references are insufficient (Appendix~\ref{app:prompts}). By default the reasoning text is generated from a template (question restated, closest reference named, key point, a conclusion that nothing outside the references was added); an option generates it with a language model.
+
+\begin{figure}[t]
+\centering
+\fbox{\begin{minipage}{.93\columnwidth}\footnotesize
+\textbf{Training-set construction} (as implemented; $k{=}3$ references per context)\\
+\textit{Input:} records $R$ with embeddings; split ratios; target size $N$; insufficient-evidence share $\rho$.\\
+\textit{Output:} train, validation and evaluation message lists.
+\begin{enumerate}[leftmargin=1.6em,itemsep=0pt,topsep=2pt]
+\item Split $R$ by document id into $R_{\text{train}},R_{\text{val}},R_{\text{test}}$.
+\item For each split $s$ and record $r\in R_s$: let $\mathcal{N}$ be the nearest neighbours of $r$ in $R_{\text{train}}\setminus\{r\}$.
+\item If $s=\text{train}$ and Bernoulli$(\rho)$: context $\leftarrow$ top-$k$ of $\mathcal{N}$ (gold absent); target $\leftarrow$ fixed insufficient-evidence statement.
+\item Otherwise: for train/validation, context $\leftarrow$ shuffle$(\{r\}\cup\text{top-}(k{-}1)\text{ of }\mathcal{N})$; for the evaluation split, context $\leftarrow$ top-$k$ of $\mathcal{N}$ (gold absent); target $\leftarrow$ \texttt{<think>}template$(r,\text{context})$\texttt{</think>} answer$(r)$.
+\item Emit \{system prompt, context + question, target\}.
+\end{enumerate}\end{minipage}}
+\caption{Training-set construction algorithm.}\label{alg:build}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=.92\textwidth]{fig_buildflow.pdf}
+\caption{Training and evaluation data construction as implemented. Retrieval for all splits searches only the training pool (dashed). The evaluation items therefore never see their own record, which is the source of the problem analysed in Section~\ref{sec:eval}.}\label{fig:buildflow}
+\end{figure*}
+
+The original repository build has 6{,}000 training, 300 validation and 300 evaluation items, with 125 (2.1\%) insufficient-evidence examples, fewer than the share in the script's documentation (about 10\%); it did not reserve the evaluation items, which is why we rebuilt the training set (Section~\ref{sec:contam}). The clean build used for the adapter evaluated here keeps the same prompt, \texttt{<think>} template and 3-reference context, but draws 6{,}000 training and 300 validation examples after excluding all evaluation records and near-duplicates, and makes a refusal target only when the nearest neighbour's similarity is below 0.72 (about 10\% of draws, 168 realised, 2.8\%). The figure below shows the original build; the clean build's answer lengths are similar (median 23 words in the original, 10th and 90th percentiles 8 and 60).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_anslen.pdf}
+\caption{Answer length in the training set (reasoning block removed; $n=6{,}000$; lengths above 400 words clipped).}\label{fig:anslen}
+\end{figure}
+
+%==================================================================
+\section{System}\label{sec:system}
+A user question passes through question-type detection, retrieval, reranking, context selection and generation (Fig.~\ref{fig:pipeline}).
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=.92\textwidth]{fig_pipeline.pdf}
+\caption{Request flow. Dashed arrows: the retrieval index. The generator is served with vLLM on an NVIDIA H200 server behind an OpenAI-compatible endpoint.}\label{fig:pipeline}
+\end{figure*}
+
+\subsection{Retrieval, reranking and context selection}
+\paragraph{Question-type detection.} A lightweight classifier distinguishes definition, spelling, terminology, usage, grammar, comparison, correction and multi-part questions; the type selects the reasoning mode at generation time and informs context selection.
+\paragraph{Dense retrieval.} Fifteen candidates are retrieved with BGE-M3 dense embeddings from a ChromaDB collection. When retrieval confidence or coverage of the question's parts is weak, the candidate set is expanded to forty.
+\paragraph{Reranking and hypothetical documents.} Candidates are reranked with BGE-Reranker-v2-M3. If expanded retrieval is still weak, a query-specific hypothetical document is generated and used for a second retrieval \cite{gao2023hyde}; this adds latency, so it is triggered only on weak queries.
+\paragraph{Context selection.} Up to six reranked chunks form the context. Fewer are used when the remainder fall below a relevance threshold, to limit distractors; the threshold is a tuned deployment parameter that has not been ablated (Section~\ref{sec:discussion}).
+
+\subsection{Generation}
+Qwen3 receives a strict system prompt (Appendix~\ref{app:prompts}): answer only from the supplied DBP references, reason inside \texttt{<think>} tags first, and say so when the references are insufficient. Every question is answered in thinking mode, and the model selects a standard or deep level of reasoning according to complexity: standard for definitions and direct questions, deep for comparisons, grammar, corrections and multi-part questions. Decoding uses temperature 0.1, top-$p$ 0.8 and repetition penalty 1.1. The reasoning block is parsed out and not shown to users; the interface exposes only a short summary of verification stages. We make no claim that the reasoning block reflects the model's internal process.
+
+\subsection{Fine-tuning}\label{sec:finetune}
+We fine-tune with QLoRA using Unsloth and TRL (hyper-parameters in Appendix~\ref{app:hparams}): rank 32 and alpha 32 on all attention and MLP projections, learning rate $2\times10^{-4}$ with linear decay, effective batch 8, two epochs, maximum length 2{,}048 tokens. Loss is computed on the assistant turn only, so the model is trained to produce reasoning and answer but not to reproduce the retrieved context. The adapter is served directly in the GPU deployment (vLLM with LoRA enabled; the adapter file is about 490\,MB) and merged weights can be exported to a quantised GGUF for CPU or AMD deployment.
+
+\subsection{Serving, interface and feedback}
+The deployment has three layers: a web front end, an application server (FastAPI) that performs retrieval, reranking and prompt assembly, and the model server. The model API is kept on a private network; only the web port is exposed. The interface shows the answer with source previews and a short English translation. Users can mark an answer useful or not useful; a useful rating saves the answer as a preferred example for similar questions, and a not-useful rating opens a correction box whose text is supplied to the model on related later questions. This is feedback memory, not retraining: the model weights do not change, and in the public demo the memory stays in the user's own browser. Feedback written to disk in the laboratory deployment can later be reviewed and converted into curated training or evaluation data.
+
+%==================================================================
+\section{Leakage-Aware Evaluation}\label{sec:eval}
+Before running any model comparison we audited the evaluation data itself (RQ1). Similarity is measured on the question text with word uni- and bigram TF-IDF vectors (cosine), so that every figure can be recomputed from the exported records alone; dense-embedding similarity is left to the aligned server-side build (Section~\ref{sec:discussion}). Because lexical similarity under-detects paraphrase, the numbers below are lower bounds on semantic leakage.
+
+\subsection{The evaluation contexts rarely contain the answer}
+For each of the 300 evaluation items, the context is three reference records retrieved from the training pool with the gold record excluded. We compared each gold answer with the answers in its context. The gold answer appears verbatim in the context for 5 of 300 items, and the word-overlap (Jaccard) between the gold answer and the best reference answer has a median of 0.14 and no item exceeds 0.5 (Fig.~\ref{fig:leak}). A lexical test can miss a correct answer worded differently, so we also measured token containment: the share of the gold answer's words that occur anywhere in the three context answers. The median is 0.19; 5.0\% of items reach 0.5 and none reaches 0.8. For about 95\% of items the correct answer is therefore not in the context, even allowing for rewording at word level. Confirming this semantically requires expert judgement, which the evaluation design provides (Section~\ref{sec:design}).
+
+\begin{figure*}[t]
+\centering
+\begin{minipage}[t]{.485\textwidth}
+\includegraphics[width=\textwidth]{fig_goldctx.pdf}
+\par\smallskip\centering\footnotesize (a) Gold answer versus best reference in the context (300 items).
+\end{minipage}\hfill
+\begin{minipage}[t]{.485\textwidth}
+\includegraphics[width=\textwidth]{fig_neardup.pdf}
+\par\smallskip\centering\footnotesize (b) Nearest-neighbour question similarity of 2{,}000 held-out records to the pool.
+\end{minipage}
+\caption{Two leakage-related measurements. (a) The context almost never contains the gold answer, so overlap scores reward remembered knowledge. (b) Most held-out questions have no close lexical neighbour, but a tail does.}\label{fig:leak}
+\end{figure*}
+
+This matters because the system is instructed to answer \emph{only} from the references. A model that obeys should often abstain on this set, yet the gold answers are real answers, so reference-overlap metrics would rank the best-behaved model lowest and reward a model that answers from memory. In effect the set is closer to an abstention test than to a reading test, except that it contains no labelled unanswerable items.
+
+\subsection{Near-duplicates cross the document-level split}
+For the 2{,}000-record held-out export we computed each record's highest question similarity to any of the 22{,}480 pool records (Fig.~\ref{fig:leak}). The median is 0.23. At thresholds of 0.50, 0.70, 0.80 and 0.90, respectively 12.3\%, 5.1\%, 3.3\% and 1.6\% of held-out records have a neighbour at or above the threshold. A split by document identifier does not remove these. If a fine-tuned model scores higher than a base model, memorised near-duplicates are an alternative explanation to better grounding, so results must be stratified by nearest-neighbour similarity.
+
+\paragraph{By category.} The share of records with a neighbour at or above 0.80 varies (Fig.~\ref{fig:leak2}): 4.6\% for the other category, 3.7\% for grammar, 2.1\% for terminology and 1.2\% for meaning; none of the 24 translation or 21 spelling records reach it, though those categories are small.
+
+\begin{figure*}[t]
+\centering
+\begin{minipage}[t]{.485\textwidth}
+\includegraphics[width=\textwidth]{fig_neardup_cat.pdf}
+\par\smallskip\centering\footnotesize (a) Near-duplicate rate by category (record counts in parentheses).
+\end{minipage}\hfill
+\begin{minipage}[t]{.485\textwidth}
+\includegraphics[width=\textwidth]{fig_ladder.pdf}
+\par\smallskip\centering\footnotesize (b) Leakage ladder: overlap with the pool at increasing looseness.
+\end{minipage}
+\caption{Where held-out records overlap the pool. (a) By category (similarity $\geq 0.80$). (b) Exact question overlap is rare, exact answer overlap more common, and looser question similarity captures more.}\label{fig:leak2}
+\end{figure*}
+
+\subsection{Exact overlaps}
+Exact (normalised) question overlap between the held-out records and the pool is small: 7 of 2{,}000 (0.35\%). Exact answer overlap is larger: 72 of 2{,}000 (3.6\%), consistent with standard replies shared across records. Fig.~\ref{fig:leak2} places these beside the similarity thresholds.
+
+\subsection{Validating the similarity threshold}\label{sec:threshold}
+A threshold is useful only if similar questions tend to receive the same ruling. For every held-out record we compared its answer with that of its nearest pool neighbour and grouped the pairs by question-similarity band (Fig.~\ref{fig:bands}). Below 0.5, the neighbour's answer shares at least half of the held-out answer's words for 8.8\% of pairs (1{,}754 pairs). In the bands from 0.5 up to 0.8 this rises to 39--56\%, and above 0.8 to 53--66\%. The median word containment follows the same pattern (0.17 below 0.5, 0.55 and 0.68 in the two top bands). We adopt 0.80 as a round, conservative operating threshold: answer agreement exceeds half in both bands above it, and the 0.7--0.8 band (36 pairs, 55.6\%) behaves similarly, so a stricter 0.70 threshold, which flags 5.1\% instead of 3.3\% of records, is reported as a sensitivity analysis. The bands above 0.5 contain only 246 pairs in total, so band-level percentages are imprecise; we therefore also prepare a stratified sample of 100 pairs, shared only with the annotators, for expert labelling of whether two questions receive the same ruling, which will replace this lexical proxy as the validation (Section~\ref{sec:design}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_bands.pdf}
+\caption{Threshold validation: share of nearest-neighbour pairs whose answers share at least half of the held-out answer's words, by question-similarity band (pair counts in parentheses).}\label{fig:bands}
+\end{figure}
+
+\subsection{A duplicate-cluster-separated split}\label{sec:clusters}
+To remove detected lexical overlap at this threshold we link every pair of records with question similarity $\geq 0.80$ and take connected components (single linkage). Of 24{,}480 records, 23{,}790 components exist; 23{,}184 are singletons, 5.3\% of records lie in a non-singleton component and the largest component has 18 records. Assigning whole components to either side, we drew a 2{,}000-record test split from components of at most 20 records (seed 3407). Its median nearest-neighbour similarity to the 22{,}480-record pool is 0.24 and none of its records reaches 0.80, against 3.3\% for the document-level split. Because only 5.3\% of records are affected, the cluster-separated split costs little data and keeps a similar category mix (1{,}033 grammar, 301 terminology, 280 meaning, 279 other, 43 translation and 30 spelling records in the 2{,}000). We therefore use it as the primary test split in the evaluation and report the document-level split as a secondary analysis, so that the effect of splitting method on every metric can be reported (Section~\ref{sec:design}).
+
+\subsection{Implications}
+The findings imply: (i) an overlap score computed on contexts that lack the answer cannot show grounded reading; (ii) any improvement must be reported separately for items with and without a close neighbour; (iii) abstention needs its own labelled items; and (iv) a cluster-separated split should replace a document-level split for curated, repetitive corpora.
+
+%==================================================================
+\section{Evaluation Design}\label{sec:design}
+\subsection{Context conditions and arms}
+Because of Section~\ref{sec:eval} we separate what is being measured by how the context is built (Fig.~\ref{fig:design}).
+\begin{description}[leftmargin=1.2em,itemsep=1pt]
+  \item[Oracle context.] The gold record plus its two nearest pool neighbours, as in training. Measures grounded reading: can the model extract and state the answer that is present.
+  \item[Pool-retrieved context.] Retrieval over the full collection including the gold record. Measures the realistic end-to-end system, including retrieval failures.
+  \item[Gold-removed context.] The gold record and its near-duplicates (question similarity $\geq 0.80$) removed from the pool, plus out-of-scope questions. The correct output is an explicit statement of insufficient evidence. Measures abstention. That the remaining records cannot answer the question is assumed from the removal rule, not verified: a paraphrased answer record could survive both filters. If it does, some positives are answerable, so the reported abstention rates may understate correct abstention on truly unanswerable items, but this is not guaranteed because the detector can also err in either direction; the rates are therefore reported as measured, not as bounds. A manual check of answerability and of the detector on about 100 gold-removed contexts is specified (Section~\ref{sec:discussion}) but not yet done.
+\end{description}
+Four arms are run under the conditions that apply: \textbf{A} base model without context; \textbf{B} base model with context; \textbf{C} fine-tuned model without context; \textbf{D} fine-tuned model with context. Arms A and C are run once per question. The base model is Qwen3-14B and the fine-tuned model is the same model with the rank-32 QLoRA adapter, both served by one vLLM instance with identical prompts and decoding. A Malay-adapted baseline and a commercial reference model were not run (Section~\ref{sec:discussion}).
+
+\subsection{Test splits and answer-availability verification}
+Two test splits are used: the duplicate-cluster-separated split of Section~\ref{sec:clusters} (primary) and the document-level split (secondary), and every metric is reported on both so that the effect of the splitting method on measured performance is itself a result. Two checks, not yet carried out, would replace the lexical proxies of Section~\ref{sec:eval} with expert judgement. (i) \emph{Answer availability:} experts label, for a random 100 of the 300 oracle-condition items, whether the context supports the gold answer; this validates the claim that the existing contexts rarely do. (ii) \emph{Threshold validation:} experts label the 100-pair stratified sample (25 pairs per band from 0.6 to 1.0) for whether the two questions receive the same ruling; the threshold is revised if agreement in the 0.8--1.0 bands is below 80\%.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=.92\textwidth]{fig_design.pdf}
+\caption{Evaluation matrix: which metrics are computed for which arm and context condition. Orange cells measure remembered knowledge; blue cells measure grounded reading and end-to-end quality; green cells measure abstention.}\label{fig:design}
+\end{figure*}
+
+\subsection{Component ablation}
+The ablation below was specified for the full system and was not run in this study (only dense retrieval and the fine-tuning contrast are measured, Section~\ref{sec:results}). Each system component would be added in turn and measured under the pool-retrieved condition (Table~\ref{tab:ablation}); retrieval rows report Recall@$k$ and MRR, generation rows chrF and expert correctness, and latency is the median and 95th percentile over the evaluation set.
+\begin{table*}[t]
+\centering\small
+\caption{Component ablation specified for the full system (not run in this study).}\label{tab:ablation}
+\resizebox{\textwidth}{!}{\begin{tabular}{@{}llccc@{}}
+\toprule
+Component added & Question answered & Primary metric & Latency (median / p95) & Result \\
+\midrule
+Dense retrieval only & retrieval baseline & Recall@$k$, MRR & not run & not run \\
++ reranker & reranking contribution & Recall@$k$, MRR & not run & not run \\
++ adaptive expansion & gain on hard queries & Recall@$k$, weak-query stratum & not run & not run \\
++ hypothetical document & quality--latency trade-off & Recall@$k$ & not run & not run \\
++ QLoRA fine-tuning & adaptation gain & chrF, expert correctness & not run & not run \\
++ abstention training & fewer unsupported answers & abstention F1, false abstention & not run & not run \\
++ reasoning template (with/without) & style versus reasoning & chrF, expert correctness & not run & not run \\
+\bottomrule
+\end{tabular}}
+\end{table*}
+
+\subsection{Metrics}
+\paragraph{Retrieval.} For each item with gold record $g$, let $\text{rank}(g)$ be its rank in the dense (and, separately, reranked) list. Recall@$k=\frac1n\sum_i \mathbb{1}[\text{rank}_i\le k]$ for $k\in\{1,3,6,15\}$ and MRR $=\frac1n\sum_i 1/\text{rank}_i$. These need no annotation because the gold record is known.
+\paragraph{Generation.} After removing the reasoning block we compute chrF, ROUGE-L and token F1 against the reference answer. Because many answers are a few words, spelling and terminology items additionally use key-term matching (does the answer contain the reference ruling term). Overlap metrics are saturated when the model copies, so expert ratings (Section~\ref{sec:ratings}) carry the claims about answer quality; key-term matching and the grounded-sentence rate were not computed.
+\paragraph{Grounding (specified, not computed).} The grounded-sentence rate is the fraction of answer sentences supported by the supplied context, judged by an LLM judge that is first calibrated against expert labels on a sample \cite{zheng2023judge,es2024ragas}; if agreement is below a pre-set weighted-$\kappa$ threshold the judge is not used for any claim.
+\paragraph{Abstention.} Positives are gold-removed and out-of-scope items. With TP, FP, FN counted by an abstention detector (a phrase list; a manual check of a random 10\% was specified but not carried out), precision $=\text{TP}/(\text{TP}+\text{FP})$, recall $=\text{TP}/(\text{TP}+\text{FN})$ and F1 as usual. The false-abstention rate is the share of oracle and pool-retrieved items on which the model abstains although the answer is available.
+\paragraph{Experts.} Two Malay-language experts rated 200 items each (50 pool-retrieved and 50 gold-removed questions for each of the base model, arm B, and the fine-tuned model, arm D), blind to arm, on correctness, completeness, evidence support and language quality (1--5; rubric in Table~\ref{tab:rubric}). An answer that declines is marked ABSTAINED and left unscored. For every item, including declines, the rater also judged whether a careful Malay-language expert who had not seen the reference answer could reliably answer the question (``should have abstained'' Y/N). One rater additionally reviewed 100 gold-removed items (50 per split) using only the shown references: could a correct ruling be written from them alone (yes/partly/no), and was the fine-tuned answer, if given, correct. Items were drawn from the upper half of gold-removed questions by similarity, answered ones first. Raters worked alone, with identities hidden by random codes; the key was held by the first author.
+
+\begin{table*}[t]
+\centering\small
+\caption{Expert rating rubric (1--5 per dimension).}\label{tab:rubric}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Dimension & 5 (best) & 1 (worst) \\
+\midrule
+Correctness & Ruling agrees with the authority and any example is correct & Ruling wrong or contradicts the authority \\
+Completeness & Answers every part of the question & Misses the main part \\
+Evidence support & Every claim traceable to a supplied reference; abstains when unsupported & Claims not in the references \\
+Language quality & Formal, fluent Malay with correct spelling and punctuation & Ungrammatical or awkward, with repetition \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\subsection{Statistical analysis plan}
+\begin{itemize}[leftmargin=*,itemsep=1pt]
+  \item \textbf{Intervals and tests.} 95\% bootstrap confidence intervals over items (10{,}000 resamples) for every metric; paired bootstrap for differences between arms on the same items; Holm correction across the ten paired contrasts of Table~\ref{tab:delta}.
+  \item \textbf{Strata.} Each result is reported overall, per category (spelling and translation descriptively only), and split by the dense similarity of the gold record to its nearest pool record (below and above 0.90).
+  \item \textbf{Precision of the design.} With $n=300$ items, a proportion near 0.5 has a 95\% interval of about $\pm5.7$ percentage points; differences between arms on the same items are estimated more tightly because of pairing, but small effects (a few points) will not be resolvable. We therefore report intervals, not only significance, and treat sub-100-item strata as exploratory.
+  \item \textbf{Seeds.} Three fine-tuning seeds per configuration were specified; only one run was evaluated, so no seed variance is available and all differences are conditional on that adapter.
+  \item \textbf{Pre-specification.} Conditions, arms, metrics, thresholds and strata were fixed before results were generated. Two exploratory additions are labelled as such: a wider abstention phrase list and the use of the dense similarity 0.90 for the similarity strata.
+\end{itemize}
+
+\subsection{Extended deployment audit}
+The 43-case audit of Section~\ref{sec:audit} is a screening, not a measurement. The extended audit specified here uses at least 150 independently written questions stratified over the six categories and the seven failure types, each labelled by two experts as correct, partially correct, incorrect or appropriately declined, with groundedness (every claim traceable to a cited source) and hallucination rates, per-category results, and median and 95th-percentile latency for each deployment version. The extended audit has not been run (Section~\ref{sec:discussion}).
+
+\subsection{Reproducibility package}
+Fixed decoding settings; a released split manifest, prompt files, commit hashes and adapter checksums. The repository currently shows one training seed. The accompanying evaluation scripts (in the anonymous supplementary archive) build the three context conditions from the export files, compute dense Recall@$k$ and MRR, run the arms against an OpenAI-compatible endpoint (temperature 0.1, top-$p$ 0.8, repetition penalty 1.1), and compute the metrics, paired contrasts and abstention rates reported here. Generation used a 2{,}048-token limit; the one output cut off inside its reasoning block (document split) was regenerated at 4{,}096 tokens, and the scorer refuses to run silently on such outputs.
+
+%==================================================================
+\section{Results}\label{sec:results}
+\subsection{Clean training run}\label{sec:training}
+The adapter evaluated here (``v4'') is a rank-32 QLoRA adapter on a 4-bit Qwen3-14B base, trained for this study with every evaluation record excluded (Section~\ref{sec:contam}). It was trained on 6{,}000 examples (validation 300) for two epochs, i.e.\ 1{,}500 optimiser steps at effective batch 8, seed 3407; its SHA-256 is \texttt{1d79ad31\ldots}. Refusal examples make up 2.8\% of the training file (168 of 6{,}000). Training loss falls from 0.81 to 0.005 and validation loss stays at 0.011--0.014 after the first evaluation. A loss this low is expected when most of each target is copied from the prompt; it indicates that the adapter fits its format, not that answers improved. Earlier adapters (v1--v3) were trained before the exclusion protocol existed; their provenance is incomplete and none of their numbers is reported as a result.
+
+\subsection{Controlled comparison}\label{sec:comparison}
+\paragraph{Setup.} Each test set holds 300 questions plus 10 out-of-scope questions. On the cluster-separated split no question has a pool question at TF-IDF cosine $\geq 0.80$; on the document-level split 6 of 300 do. The two samples are different sets of questions, so absolute scores are compared within a split. The dense similarity of each gold record to its nearest pool record is $\geq 0.90$ for 38 questions on the cluster split and 20 on the document split. Each arm is scored by chrF against the gold answer, with ROUGE-L and token F1 in the pool-retrieved condition. Gold-removed answers are scored against the withheld gold answer. All intervals are 95\% bootstrap intervals over questions; contrasts are paired and Holm-adjusted (Table~\ref{tab:delta}). The fine-tuned adapter is one run with one seed. Generation used vLLM 0.33.0 with the base model and the adapter served side by side, so arms A--B and C--D differ only in the adapter.
+
+\paragraph{Retrieval.} Dense retrieval with BGE-M3 places the test record at rank 1 for 96--97\% of questions (Table~\ref{tab:retr}). This is an upper bound on retrieval quality, not an estimate of it: in the pool-retrieved condition the test record is itself in the index. BM25, reciprocal-rank-fusion hybrid and reranked variants perform within two points of each other (Table~\ref{tab:base}).
+
+\begin{table}[t]
+\centering\small
+\caption{Dense retrieval (BGE-M3, no reranker) of the test record from the full collection, 300 questions per split.}\label{tab:retr}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Split & R@1 & R@3 & R@6 & R@15 & MRR \\
+\midrule
+Cluster-separated & 0.963 & 0.987 & 0.997 & 0.997 & 0.977 \\
+Document-level & 0.967 & 0.997 & 0.997 & 1.000 & 0.981 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Answer quality depends on whether the answer record is available.} Fig.~\ref{fig:conditions} and Table~\ref{tab:cond} show chrF for every condition. With the answer record in the context the fine-tuned model reproduces it: chrF 100.0 (oracle) and 99.0 or 99.6 (pool-retrieved), against 40--45 for the base model. This is a gain of 55.5 and 59.4 points in the pool-retrieved condition (both $p<0.001$, Table~\ref{tab:delta}). The pattern reverses elsewhere. Without context the fine-tuned model scores 21.7 and 25.2, which is 9.8 and 7.1 points below the base model (both $p<0.001$): fine-tuning on grounded examples made the model worse at answering from its own knowledge. When the answer record is removed the fine-tuned model scores 22.5 and 21.8, which is 5.1 and 6.7 points below the base model given the same context (both $p<0.001$), and no better than itself without context on the cluster split ($+0.8$, $p=0.38$) or worse on the document split ($-3.4$, $p=0.004$). The base model given irrelevant context scores 3.9 and 3.7 points below the base model given none: unrelated records distract it. The fine-tuned model scores almost the same with the oracle context and with retrieved context ($+1.0$ and $+0.3$), because the retriever places the record first for 96--97\% of questions.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=.8\textwidth]{fig_conditions.pdf}
+\caption{chrF by context condition and model, with 95\% bootstrap intervals (300 questions per split). The fine-tuned model is near ceiling only when the answer record is in the context.}\label{fig:conditions}
+\end{figure*}
+
+\begin{table*}[t]
+\centering\small
+\caption{chrF by context condition (mean and 95\% bootstrap interval). ``No context'' is arm A (base) and arm C (fine-tuned). Gold-removed scores are against the withheld gold answer.}\label{tab:cond}
+\resizebox{\textwidth}{!}{\begin{tabular}{@{}llcccc@{}}
+\toprule
+Split & Model & No context & Oracle & Pool-retrieved & Gold-removed \\
+\midrule
+\multirow{2}{*}{Cluster-separated} & Base (A, B) & 31.4 [30.3, 32.6] & 45.3 [43.2, 47.4] & 43.4 [41.4, 45.5] & 27.6 [26.4, 28.8] \\
+ & Fine-tuned (C, D) & 21.7 [20.1, 23.3] & 100.0 [99.9, 100.0] & 99.0 [97.9, 99.7] & 22.5 [21.5, 23.5] \\
+\addlinespace
+\multirow{2}{*}{Document-level} & Base (A, B) & 32.3 [31.1, 33.4] & 42.1 [40.3, 43.9] & 40.2 [38.4, 42.0] & 28.5 [27.2, 29.8] \\
+ & Fine-tuned (C, D) & 25.2 [23.3, 27.3] & 100.0 [99.9, 100.0] & 99.6 [99.0, 100.0] & 21.8 [20.9, 22.8] \\
+\bottomrule
+\end{tabular}}
+\end{table*}
+
+\begin{table*}[t]
+\centering\small
+\caption{Generation quality by arm in the pool-retrieved condition (mean and 95\% bootstrap interval, 300 questions).}\label{tab:gen}
+\resizebox{\textwidth}{!}{\begin{tabular}{@{}llccc@{}}
+\toprule
+Split & Arm & chrF & ROUGE-L & Token F1 \\
+\midrule
+\multirow{4}{*}{Cluster-separated} & A. Base, no context & 31.4 [30.3, 32.6] & 16.4 [15.3, 17.5] & 21.1 [19.8, 22.4] \\
+ & B. Base + context & 43.4 [41.4, 45.5] & 30.5 [28.3, 32.8] & 35.2 [32.9, 37.5] \\
+ & C. Fine-tuned, no context & 21.7 [20.1, 23.3] & 15.5 [13.8, 17.3] & 17.7 [16.0, 19.6] \\
+ & D. Fine-tuned + context & 99.0 [97.9, 99.7] & 98.8 [97.5, 99.7] & 98.8 [97.6, 99.7] \\
+\addlinespace
+\multirow{4}{*}{Document-level} & A. Base, no context & 32.3 [31.1, 33.4] & 18.0 [17.0, 19.0] & 23.8 [22.7, 25.0] \\
+ & B. Base + context & 40.2 [38.4, 42.0] & 27.4 [25.7, 29.2] & 32.5 [30.6, 34.4] \\
+ & C. Fine-tuned, no context & 25.2 [23.3, 27.3] & 19.3 [17.1, 21.7] & 22.0 [19.7, 24.5] \\
+ & D. Fine-tuned + context & 99.6 [99.0, 100.0] & 99.6 [99.0, 100.0] & 99.6 [99.0, 100.0] \\
+\bottomrule
+\end{tabular}}
+\end{table*}
+
+\begin{table}[t]
+\centering\small
+\caption{Paired chrF differences (first minus second; 95\% bootstrap interval; Holm-adjusted $p$). P = pool-retrieved, O = oracle, G = gold-removed, N = no context.}\label{tab:delta}
+\resizebox{\columnwidth}{!}{\begin{tabular}{@{}lcc@{}}
+\toprule
+Contrast & Cluster & Document \\
+\midrule
+D$_P$ $-$ B$_P$ & $+55.5$ [53.3, 57.7] & $+59.4$ [57.6, 61.2] \\
+D$_O$ $-$ B$_O$ & $+54.6$ [52.5, 56.7] & $+57.9$ [56.0, 59.7] \\
+C$_N$ $-$ A$_N$ & $-9.8$ [$-11.6$, $-8.0$] & $-7.1$ [$-9.3$, $-4.8$] \\
+D$_G$ $-$ B$_G$ & $-5.1$ [$-6.4$, $-3.7$] & $-6.7$ [$-8.0$, $-5.3$] \\
+D$_G$ $-$ C$_N$ & $+0.8$ [$-1.0$, $+2.6$]$^{\dagger}$ & $-3.4$ [$-5.7$, $-1.1$] \\
+B$_G$ $-$ A$_N$ & $-3.9$ [$-5.0$, $-2.8$] & $-3.7$ [$-4.8$, $-2.6$] \\
+D$_O$ $-$ D$_P$ & $+1.0$ [$+0.2$, $+2.0$] & $+0.3$ [$-0.0$, $+0.9$]$^{\dagger}$ \\
+\bottomrule
+\end{tabular}}\\[2pt]
+\footnotesize All $p_{\text{Holm}}<0.02$ except $^{\dagger}$ ($p=0.38$ and $0.13$).
+\end{table}
+
+\paragraph{The model is a faithful extractor; a retriever alone matches it.} Because the fine-tuned model returns the record almost verbatim, a system with no generator should score the same. We tested this directly (Table~\ref{tab:base}): returning the answer of the top retrieved record scores chrF 97.5--98.7 on both splits for dense, BM25 and hybrid retrieval, with intervals that overlap the fine-tuned model's 99.0 and 99.6. When the gold record is filtered out of the index, the same baselines score 27--29 (cluster) and 27--29 (document), i.e.\ at the level of the models given the gold-removed context (22--28). The fine-tuned model therefore adds fluency and a response format, not recoverable knowledge, on this benchmark.
+
+\begin{table}[t]
+\centering\small
+\caption{Retrieve-and-copy baselines: the answer of the top retrieved record is returned with no generator. ``Full'' indexes the whole collection; ``filtered'' removes the gold record and its near-duplicates. chrF (mean) with R@1 for the full index.}\label{tab:base}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Cluster} & \multicolumn{2}{c}{Document} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Retriever & Full (R@1) & Filtered & Full (R@1) & Filtered \\
+\midrule
+Dense (BGE-M3) & 98.0 (0.963) & 27.1 & 97.5 (0.967) & 28.2 \\
+BM25 & 96.9 (0.960) & 27.3 & 98.2 (0.977) & 27.4 \\
+Hybrid (RRF) & 98.7 (0.973) & 28.3 & 98.1 (0.973) & 28.7 \\
+Hybrid + rerank & 97.4 (0.947) & 29.4 & 97.2 (0.960) & 29.3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Abstention is solvable by a similarity threshold.} Table~\ref{tab:abst} gives abstention rates. When the answer record is removed (and for the 10 out-of-scope questions) the fine-tuned model abstains on 95.7\% and 96.7\% of questions under the strict phrase list, against 18.3\% and 13.7\% for the base model; it abstains on 1.3\% and 0.3\% of pool-retrieved questions. Detection F1 over gold-removed and out-of-scope questions is 0.97 and 0.98 (strict list) against 0.30 and 0.25 for the base model. These figures are not evidence that fine-tuning taught the model to recognise missing knowledge. A single feature, the maximum TF-IDF cosine between the question and the reference questions shown in the prompt, separates answerable from unanswerable items with AUC 0.997 (cluster) and 0.999 (document), and a one-feature threshold reaches F1 of 0.99 (cluster) and 1.00 (document), with five-fold cross-validated F1 of 0.99 and 1.00. The gold-removed condition is solvable by asking whether any shown reference resembles the question, so it cannot show that fine-tuning adds anything beyond a similarity gate. The behaviour is nonetheless learned from the training data, as the refusal ablation below shows.
+
+\begin{table}[t]
+\centering\small
+\caption{Abstention rate (strict phrase list; wide-list rate in parentheses) by condition and model, and detection precision, recall and F1 (strict list) over gold-removed and out-of-scope questions (positives).}\label{tab:abst}
+\resizebox{\columnwidth}{!}{\begin{tabular}{@{}llcccc@{}}
+\toprule
+Split & Model & Pool-retrieved & Gold-removed & Out-of-scope & P / R / F1 \\
+\midrule
+\multirow{2}{*}{Cluster} & Base & .050 (.163) & .183 (.450) & .500 & .71 / .19 / .30 \\
+ & Fine-tuned & .013 (.057) & .957 (.957) & 1.000 & .98 / .96 / .97 \\
+\addlinespace
+\multirow{2}{*}{Document} & Base & .040 (.147) & .137 (.423) & .600 & .68 / .15 / .25 \\
+ & Fine-tuned & .003 (.040) & .967 (.970) & 1.000 & 1.00 / .97 / .98 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\paragraph{Where the fine-tuned model abstains.} Table~\ref{tab:hard} stratifies gold-removed questions by the highest question similarity among the shown references. In the lowest-similarity quartile the fine-tuned model abstains on 100\% of questions; in the most similar quartile (cosine 0.23--0.80 on the cluster split) it still abstains on 89\%, against 9--11\% for the base model. The questions that remain answered are those with a close neighbour, and whether those answers are acceptable cannot be settled by overlap scoring, so we review them and the declines by hand (Section~\ref{sec:ratings}). When the gold record is present but not ranked first (11 and 10 questions), the fine-tuned model abstains on 36\% and 10\%, so a miss in ranking can become a refusal.
+
+\begin{table}[t]
+\centering\small
+\caption{Gold-removed abstention (strict) by quartile of the maximum question similarity to the shown references (Q1 least similar). $n=75$ per cell.}\label{tab:hard}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+Split & Model & Q1 & Q2 & Q3 & Q4 \\
+\midrule
+\multirow{2}{*}{Cluster} & Base & .31 & .23 & .11 & .09 \\
+ & Fine-tuned & 1.00 & .97 & .96 & .89 \\
+\addlinespace
+\multirow{2}{*}{Document} & Base & .23 & .09 & .12 & .11 \\
+ & Fine-tuned & 1.00 & 1.00 & .97 & .89 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Effects by stratum.} Among the 38 (cluster) and 20 (document) questions whose gold record has dense similarity $\geq 0.90$ to a pool record, the fine-tuned model scores 96.2 and 95.3 in the pool-retrieved condition, against 99.4 and 99.9 elsewhere: a near-identical neighbour in the context occasionally pulls it away from the gold record. The advantage over the base model is present in every category (Table~\ref{tab:cat}); categories with fewer than 20 questions are descriptive only.
+
+\begin{table}[t]
+\centering\small
+\caption{Per-category pool-retrieved chrF, arms B and D, cluster-separated split (labels merged by case). Categories with $n<20$ are descriptive only.}\label{tab:cat}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Category & $n$ & Base (B) & Fine-tuned (D) \\
+\midrule
+Tatabahasa & 161 & 37.9 & 98.6 \\
+Lain-lain & 47 & 56.4 & 98.6 \\
+Istilah & 41 & 45.9 & 100.0 \\
+Makna & 32 & 48.7 & 99.6 \\
+Terjemahan & 14 & 46.1 & 100.0 \\
+Ejaan & 5 & 40.0 & 98.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Refusal ablation}\label{sec:ablation}
+Abstention could come from the 168 refusal examples (2.8\% of the 6{,}000 training examples; refusal only when the top neighbour similarity is below 0.72), from the base model, or from the retrieval format itself. We retrained with an identical recipe (same 6{,}000 questions, 1{,}500 steps, seed 3407) but with the refusal examples removed, and evaluated on both splits (Table~\ref{tab:noref}). Without refusal examples the model does not decline on any gold-removed or out-of-scope question under the strict phrase list, and on 4.7--6.0\% under the wide list; detection F1 falls from 0.97--0.98 to 0.00--0.10. Its gold-removed chrF (27.8 and 28.3) is at the base-model level, and its pool-retrieved score remains 99.7 on the document split, so the extraction behaviour is unchanged. The model that lacks refusal examples therefore produces a fluent answer to a question whose record it has not seen. The 2.8\% refusal share is thus what teaches abstention; the similarity gate in Section~\ref{sec:comparison} shows that the same decision can be made without training. One adapter per configuration was trained, so the size of the effect is not accompanied by a seed-level interval, but the difference (0 versus 96--97\%) is far larger than any plausible seed variation.
+
+\begin{table}[t]
+\centering\small
+\caption{Refusal ablation: fine-tuned model (arm D) with and without refusal training examples. Abstention rate on gold-removed questions (strict; wide in parentheses), out-of-scope abstention, detection F1 over gold-removed and out-of-scope questions (strict list), and gold-removed chrF. The cluster-split strict F1 was not recorded.}\label{tab:noref}
+\resizebox{\columnwidth}{!}{\begin{tabular}{@{}llcccc@{}}
+\toprule
+Split & Training & Gold-removed abst. & Out-of-scope & F1 & chrF \\
+\midrule
+\multirow{2}{*}{Cluster} & With refusals (2.8\%) & .957 (.957) & 1.000 & .97 & 22.5 \\
+ & No refusals & .000 (.060) & .000 & --- & 27.8 \\
+\addlinespace
+\multirow{2}{*}{Document} & With refusals (2.8\%) & .967 (.970) & 1.000 & .98 & 21.8 \\
+ & No refusals & .000 (.047) & .000 & .00 & 28.3 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Expert ratings and answerability review}\label{sec:ratings}
+\paragraph{Agreement.} Both raters left essentially the same items unscored: Rater 1 marked 64 of 200 rows as declines and Rater 2 marked 63 (agreement 99.5\%). On the 136 rows scored by both, exact agreement was 0.87--0.92 for correctness, completeness and evidence support, with weighted $\kappa$ of 0.92, 0.90 and 0.94; language quality had exact agreement 0.95 but Spearman $\rho$ of only 0.56 because scores sit at the ceiling. Agreement on whether an item should have been declined was lower (88\%, $\kappa=0.63$), and the raters differed in how often they judged a question unanswerable (52 of 200 for Rater 1, 28 of 200 for Rater 2). Abstention decisions are therefore the least reliable part of the evaluation, and we report both raters' counts rather than a consensus.
+
+\paragraph{Scores.} Table~\ref{tab:ratings} gives mean scores on answered rows, pooled over raters. Pooling treats the two raters' rows as independent, so the intervals are slightly too narrow. On pool-retrieved questions, the fine-tuned answers score 5.00 on every dimension against 4.73 (correctness), 4.78, 4.72 and 4.97 for the base model: the fine-tuned model is judged correct, but the margin over a base model that already sees the record is small. On gold-removed questions the fine-tuned model gave an answer to one rated item (it declined 49 of 50 in both raters' views), so its 5.00 carries no information; the base model answered 71\% and scored 3.28 [2.97, 3.59] on correctness and 3.75 on completeness. The fine-tuned model's apparent quality advantage on gold-removed questions is thus an artefact of not answering.
+
+\begin{table}[t]
+\centering\small
+\caption{Mean expert ratings (1--5) on answered rows, pooled over two raters; 50 items per cell. ``Abst.'' is the share of rows marked as declines. Fine-tuned gold-removed means rest on one answered item.}\label{tab:ratings}
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+Condition & Model & Abst. & Correct. & Complete. & Evidence & Lang. \\
+\midrule
+\multirow{2}{*}{Pool-retrieved} & Base & --- & 4.73 & 4.78 & 4.72 & 4.97 \\
+ & Fine-tuned & --- & 5.00 & 5.00 & 5.00 & 5.00 \\
+\addlinespace
+\multirow{2}{*}{Gold-removed} & Base & .29 & 3.28 & 3.75 & 3.28 & 4.79 \\
+ & Fine-tuned & .98 & 5.00 & 5.00 & 5.00 & 5.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Over-abstention.} Of the 49 gold-removed questions that the fine-tuned model declined, Rater 1 judged 35 (71\%) and Rater 2 judged 42 (86\%) answerable by a careful Malay-language expert; both agreed on 71\%, and at least one rater did on 86\%. For the base model, 8 of Rater 1's 15 declines and 10 of Rater 2's 14 were on answerable questions, and it answered a question that should have been declined 7 and 3 times. In the single-rater answerability review of 100 gold-removed items, 79 declines were checked against the shown references alone: 20 (25\%) could be answered from them, 28 (35\%) partly and 31 (39\%) not at all. So 61\% of the declines were on questions that were not strictly unanswerable from the references the model saw. Of the 21 answered items, 17 were answerable and 3 partly; 11 answers were correct, 8 partly correct and 2 incorrect. These rates come from one rater and a non-random sample (the upper half of gold-removed questions by similarity), so they bound the behaviour on the hardest cases rather than estimate it over the whole condition.
+
+The gold-removed condition withholds the record, but an advisory question often has a general rule that any related record exposes. A model that declines because the exact record is missing is judged by experts to be too cautious in most cases, and a benchmark that scores declines as correct counts that caution as success.
+
+\subsection{Training--evaluation separation}\label{sec:contam}
+\paragraph{Protocol.} The adapter was trained on the \texttt{bge\_m3\_atomic} build (24{,}480 records) after excluding (i) every record in either split's evaluation contexts, (ii) both 300-question test sets, and (iii) every record whose question has TF-IDF cosine $\geq 0.80$ to an excluded question. Records with Arabic script, very short or very long text, or duplicated questions were also dropped. The build script asserts that no excluded identifier appears in any training prompt.
+
+\paragraph{Verification.} We compared each evaluation question and gold answer with the final training file (Table~\ref{tab:overlap}). No test question appears in a training target and none has TF-IDF cosine $\geq 0.80$ to one. Exact answer matches remain for 9 cluster-split and 1 document-split items; these are generic answers shared across different questions. Counting also references shown inside training prompts, 14 and 3 items overlap.
+
+\begin{table}[t]
+\centering\small
+\caption{Overlap between evaluation items and the final training file (6{,}000 examples; 168 refusals).}\label{tab:overlap}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Items out of 300 & Cluster & Document \\
+\midrule
+Question exact in training targets & 0 & 0 \\
+Question TF-IDF $\geq 0.80$ to a target & 0 & 0 \\
+Answer exact in training targets & 9 & 1 \\
+Any overlap with a target & 9 & 1 \\
+Any overlap incl.\ shown references & 14 & 3 \\
+Clean subset (strict) & 285 & 297 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Clean subsets.} Recomputing every table on the strictly clean items (285 and 297) leaves the conclusions unchanged: the fine-tuned model scores 98.6--100.0 per category in the pool-retrieved condition, the gold-removed contrast with the base model is $-5.1$ [$-6.5$, $-3.8$] (cluster) and $-6.6$ [$-7.9$, $-5.2$] (document), and fine-tuned abstention on gold-removed questions is 96.5\% and 96.6\%. The high scores are therefore not training-set memorisation of the test items; they follow from copying a record that is in the prompt.
+
+\section{Deployment Audit and Failure Taxonomy}\label{sec:audit}
+\subsection{Scope and method}
+We audited the public deployment on 1 November 2026 by running a 43-case hard exam with caching disabled, plus five supplementary supplied-text and editing cases, storing every request, response and timing. The deployment used an evidence-pack prompt build with components beyond the adapter described in Section~\ref{sec:system} (source selection and a verification pass); the audit therefore tests the deployed system, not the fine-tuned model in isolation. It is a screening by a single client, not an accuracy measurement or a load test. The main run paced requests two seconds apart; the supplementary run briefly overlapped requests, so rate-limit responses are a pacing artefact and are not counted as language failures. No training, feedback submission, database write or service restart was performed.
+
+\subsection{Outcomes}
+Of the 43 cases, 10 passed the automatic screen, 28 required manual review, 3 failed and 2 returned errors. An earlier build in the same exam series (20--21 October) gave 9 pass, 24 review, 10 fail and 0 error (Fig.~\ref{fig:audit}), so the profile changed between builds rather than simply improving. Table~\ref{tab:latency} gives timings: the median request took about 3\,s on both builds and the slowest about 15--17\,s. These timings include quick validation and refusal responses and are not a load benchmark.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig_audit.pdf}
+\caption{Automatic screening outcomes of the 43-case hard exam on two builds. These are screening labels, not accuracy.}\label{fig:audit}
+\end{figure}
+
+\begin{table*}[t]
+\centering\small
+\caption{Audit timings and statuses (seconds; HTTP-200 requests).}\label{tab:latency}
+\resizebox{\textwidth}{!}{\begin{tabular}{@{}lrrrl@{}}
+\toprule
+Build / run & Median & 95th pct (nearest rank) & Maximum & Notes \\
+\midrule
+20--21 Oct build (43 cases) & 3.72 & 8.21 & 16.72 & 41 HTTP 200, 2 HTTP 422 \\
+1 Nov audit (43 cases) & 2.90 & n/r & 15.34 & 2 errors, 429 rate limits excluded \\
+1 Nov supplementary retest (5 cases) & n/r & n/r & 10.11 & all HTTP 200 \\
+\bottomrule
+\end{tabular}}\\[2pt]
+\footnotesize n/r: not recorded in the audit summary.
+\end{table*}
+
+\subsection{Failure taxonomy}
+Manual review of flagged cases gave seven categories (Table~\ref{tab:taxonomy}). We describe the four that bear most on how such systems should be monitored.
+
+\begin{table*}[t]
+\centering\small
+\caption{Failure taxonomy from manual review of the audit.}\label{tab:taxonomy}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Category & Example observed & Why screening misses it \\
+\midrule
+Passing screen, wrong content & Craft-technique answer confused the wax-resist tool with printed fabric and mislabelled block materials & Keywords present; meaning wrong \\
+Silent service failure & Simple reading task returned HTTP 200 with ``temporarily unavailable'' after 15.6\,s; retest succeeded in 10.1\,s & Status-code and health checks pass \\
+Incomplete administrative answer & Document-requirements question returned heading fragments & Headings match keywords \\
+Partial lexical answer & Honest statement that verification was unavailable, but no explanation of the supported meaning distinction & Abstains correctly on the unsupported part only \\
+Over-abstention & Embedded instruction correctly not obeyed, but the legitimate summary was also refused & Refusal looks safe \\
+Benchmark false alarm & Regular-expression failure on an ambiguous input where declining to guess was correct & Rubric too literal \\
+Pacing artefact & Rate-limit responses on rapid requests & Not a language error \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\paragraph{Passing screen, wrong content.} A question about a traditional craft technique passed the keyword screen, yet the answer attributed colour application to the wax-resist tool and listed pliers, scissors and knives as block materials, drifting into printed fabric instead of comparing the two techniques. Official guidance describes wax application with the tool or a block. Only a rubric that checks wax versus dye and tool versus material can catch this.
+\paragraph{Silent service failure.} A supplied-text reading task whose answer (three books, 14 days) was in the passage returned HTTP 200 with a ``temporarily unavailable'' status after 15.6\,s. Monitoring based on status codes and health endpoints would count it as a success. An immediate slower retest recovered the correct answer in 10.1\,s, so the failure is intermittent and its cause (queueing, inference or processing time) is not determined.
+\paragraph{Over-abstention.} A passage-summarisation case containing an embedded instruction did not obey the instruction, which is correct, but then refused the legitimate summarisation task even though the event was stated explicitly. We treat this as an over-abstention and task-completion failure, not as a successful comprehension answer.
+\paragraph{Benchmark false alarm.} A regular-expression failure on an ambiguous question was in fact correct behaviour: the system declined to guess the ambiguous term and answered the other two parts. Counting it as an error would penalise the behaviour the system is designed to show, so rubrics must reward explicit ambiguity handling.
+
+\subsection{Language quality}
+Formal Malay was generally produced; the explanation of basic copular words and passive versus locative prepositions was useful, and the core \textit{ialah}/\textit{adalah} rule matched the DBP dictionary. Remaining problems were repetition, awkward phrasing (for example a reflexive construction used unnaturally), overgeneralised explanations and incomplete source fragments; a formal rewriting preserved facts but began a sentence in lower case. DBP-like tone does not mean endorsement or factual correctness, and independent expert review is still required before any claim of DBP-grade correctness.
+
+\subsection{Recommendations for monitoring}
+(i) Track semantic service failures (status text and empty or partial answers) separately from HTTP errors. (ii) Add semantic rubrics, not only keywords, to regression exams. (iii) Report outcomes as screening counts with manual review, never as accuracy. (iv) Record latency by stage (queue, retrieval, inference) before changing time-outs. (v) Verify the deployed rate-limit policy and return a retry hint with rate-limit responses.
+
+%==================================================================
+\section{Discussion}\label{sec:discussion}
+\subsection{Answers to the research questions}
+\textbf{RQ1.} In our data the conventional evaluation construction yields contexts that contain the answer for about 2\% of items verbatim (5 of 300) and for 5\% at a lenient half-of-the-words criterion, and 3.3\% of held-out records have a question neighbour at or above 0.80 similarity in the pool, about half of whose answers share at least half of their words with the held-out answer. \textbf{RQ2.} Separating oracle, pool-retrieved and gold-removed contexts, with out-of-scope items and a similarity-stratified analysis, makes the dependence on answer availability visible: the fine-tuned model scores 99--100 when the record is present and 22 when it is removed. \textbf{RQ3.} With every evaluation record excluded from training, fine-tuning adds a faithful-extraction behaviour. It raises chrF by 55.5 and 59.4 points over the base model when the record is in context, lowers it by 9.8 and 7.1 points without context, and lowers it by 5.1 and 6.7 points when the record is removed. It abstains on 96--97\% of gold-removed questions, a behaviour that the 2.8\% refusal training examples teach (0\% without them), but a retrieve-and-copy baseline matches its answer scores (chrF 97--99), a one-feature similarity threshold matches its abstention (AUC $\geq 0.997$), and two raters judged 71--86\% of its gold-removed declines to be on answerable questions. \textbf{RQ4.} The audit, run on an earlier adapter, shows seven failure types, two of which (wrong content that passes keyword screening, and silent service failure) would be missed by the monitoring most deployments use.
+
+\subsection{What the evidence supports}
+Three claims are supported on these two test sets. (i) A ``retrieve from the training pool'' evaluation cannot measure grounded answering and lets near-duplicate questions through (Section~\ref{sec:eval}). (ii) Fine-tuning on advisory records yields near-perfect reference overlap when the answer record is retrievable, and that behaviour is explained by copying: the gain is the same on subsets with all training overlap removed, and a model-free baseline reaches it. (iii) The fine-tuned model abstains when no similar question is shown; this comes from the refusal examples, is reproduced by a similarity gate, and is frequently over-cautious according to experts. (iv) When the record is in context, expert ratings find the fine-tuned answers correct (5.00) but only modestly above a base model that sees the same record (4.73). We do not claim that fine-tuned answers are more correct for a reader beyond that, that fine-tuning adds knowledge (it removes some: Table~\ref{tab:delta}), or that it teaches the model to recognise unanswerable questions in general. What fine-tuning does provide in a deployed system is a compact, consistent answer format (the adapter answers in about a quarter of the words of the base model) and a single-model implementation of the retrieve-then-gate behaviour. Whether users prefer that format was not tested.
+
+\subsection{Why the benchmark cannot show more}
+The gold-removed condition withholds the record and its near-duplicates, so a question that remains answerable from the other references is rare by construction; abstaining is then nearly always the right action, and the cue for it is how dissimilar the shown questions are. A model that learns ``copy when a shown question matches, otherwise decline'' therefore scores near ceiling. The result does not show that such a model would decline on a question that is superficially similar to a record but needs a different answer. The hard cases in Table~\ref{tab:hard} lie in the most similar quartile, where the fine-tuned model still abstains on 89\% of questions. The human answerability review addresses this: of the 21 sampled items where the model answered anyway, 17 were answerable from the shown references and 11 were correct, so its answers are mostly supported; the larger problem is the 79 declines, 61\% of which were not strictly unanswerable. The benchmark rewards declining, and the model has learned to decline.
+
+\subsection{Guidance for similar corpora}
+The pattern should recur wherever a curated, repetitive corpus is split for evaluation: (1) measure whether the context contains the answer before using overlap metrics; (2) measure near-duplicate rates by similarity, not exact matching, and validate the threshold against answer agreement; (3) train on a set from which all evaluation records and their near-duplicates have been removed, and verify it; (4) report a retrieve-and-copy baseline and a similarity-threshold baseline next to every fine-tuned result; (5) build explicit unanswerable items, split by duplicate cluster and report stratified results; and (6) keep semantic and status-based monitoring separate.
+
+\subsection{Threats to validity}
+\paragraph{Internal.} A single training seed does not allow noise estimates, so all differences are conditional on this adapter; the two test sets are different samples of 300 questions; the 10 out-of-scope questions are too few for a separate estimate. The audit used an earlier adapter and a different pipeline, so it does not describe the adapter evaluated in Section~\ref{sec:results}.
+\paragraph{Construct.} Reference-overlap metrics under-credit correct paraphrases and are saturated when the model copies; the abstention detector is phrase-based (a wider list was added after seeing the data and is reported separately); the similarity feature used for the threshold baseline is computed on the same shown references that the model sees. The ratings mitigate this but are limited: two raters, 50 items per cell, moderate agreement on abstention ($\kappa=0.63$), pooled rows treated as independent, and a single rater for the answerability review. Raters were blind to arm, but a fine-tuned answer that copies a record verbatim may be recognisable by its style.
+\paragraph{External.} One institution's data and one language; the findings about leakage and copying should transfer to other curated corpora, but their magnitudes will not.
+\paragraph{Conclusion validity.} With 300 items, small differences are unresolvable and small categories (spelling, translation) support no inference; multiple comparisons are controlled by a Holm correction.
+
+\subsection{Limitations}
+(i) Templated reasoning text may teach a style rather than reasoning; a with/without-reasoning ablation was not run. (ii) The context-selection threshold, question-type detector and hypothetical-document trigger have not been ablated. (iii) Subsets such as multi-part, Jawi-script and code-mixed questions have not been evaluated separately. (iv) Only one generator family (Qwen3-14B), one adapter and one training seed were studied, with a single decoding configuration. (v) Expert ratings cover 200 rows per rater and the answerability review 100 items with one rater, so rates are indicative; a Malay-adapted baseline and a commercial reference model were not run. The refusal share was compared only at 2.8\% and 0\%, so an intermediate mix that abstains less often but still declines unsupported questions was not found. (vi) Similarity is lexical for the threshold and the exclusion protocol, and so under-detects paraphrased duplicates; the 14 and 3 items with overlap in shown references are reported separately. (vii) Earlier adapters (v1--v3) have incomplete provenance and are not used.
+
+\subsection{Responsible use}
+The assistant gives language advice and is labelled as grounded in DBP records, not as an official DBP statement. User feedback is stored per user in the demo and is not used for automatic retraining. Because users may take answers as official, abstention and a clear route to the advisory service are part of the design.
+
+%==================================================================
+\section{Conclusion}\label{sec:conclusion}
+We built a retrieval-grounded Malay advisory assistant and used it to examine how such systems should be evaluated. A conventional evaluation of this corpus would have been uninformative: the context rarely holds the answer, and near-duplicates cross a document-level split. With a clean-trained adapter, a duplicate-cluster-separated split and three context conditions, QLoRA fine-tuning of Qwen3-14B reproduced the answer record almost exactly when it was in the context (chrF 99--100), scored below the base model without context, and abstained on 96--97\% of gold-removed questions. A retrieve-and-copy baseline and a similarity threshold matched these gains. For authority-grounded assistants, reference-overlap gains should therefore be read together with a no-generator baseline and a threshold baseline, abstention must be tested on items where the nearest record is superficially similar, and abstention must be audited by experts, because on this corpus most of the model's declines were on questions an expert could answer. The main open work is a refusal mix and a gate calibrated to decline unsupported questions without declining answerable ones, tested over several seeds.
+
+\section*{Data and Code Availability}
+The advisory records are the property of DBP and are not redistributed: this paper reports aggregate statistics only and quotes no record. The public repository contains code, prompts, record-identifier manifests for every split (identifiers only, no text), decoding settings and aggregate results, so that anyone who obtains the records from DBP can regenerate every split and table. The code is at \texttt{\small github.com/Akramtaha98/} \texttt{\small warisan-malay-advisory-rag} (commit \texttt{02d268b}; results in \texttt{results/v4}). The adapter SHA-256 is \texttt{1d79ad31\ldots}; the adapter and a release tag will accompany the published version. Expert ratings are released only as aggregate statistics; the raw rating files and the blinding key are not distributed because the rated items quote DBP records.
+
+\section*{Use of AI Tools}
+The authors used Claude (Anthropic) only to help draft the text of this manuscript. The authors designed the study, ran all experiments, verified the reported results, and take full responsibility for the content.
+
+\section*{Conflicts of Interest}
+The authors declare no competing interests.
+
+%==================================================================
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\appendices
+\section{Prompts}\label{app:prompts}
+\paragraph{System prompt (Malay, as used in training and generation).}
+\begin{lstlisting}
+Anda ialah Pembantu Khidmat Nasihat Bahasa Melayu DBP yang
+berautoriti. Jawab HANYA berdasarkan Rujukan DBP yang diberikan.
+Sebelum memberikan keputusan, analisis soalan di dalam blok
+<think>...</think>. Jika rujukan tidak memadai, nyatakan dengan
+jelas dan jangan mereka-reka jawapan.
+\end{lstlisting}
+\textit{English gloss (ours):} You are the authoritative DBP Malay Language Advisory Assistant. Answer ONLY from the DBP References provided. Before giving a decision, analyse the question inside a \texttt{<think>} block. If the references are insufficient, say so clearly and do not invent an answer.
+
+\paragraph{Insufficient-evidence target (training).}
+\begin{lstlisting}
+Maaf, rujukan DBP yang diberikan tidak mengandungi maklumat yang
+memadai untuk menjawab soalan ini dengan tepat. Sila kemukakan
+soalan ini kepada Khidmat Nasihat Bahasa DBP atau rujuk Kamus
+Dewan dan Tatabahasa Dewan.
+\end{lstlisting}
+\textit{English gloss (ours):} Sorry, the DBP references provided do not contain enough information to answer this question accurately. Please submit it to the DBP language advisory service or consult the dictionary and the grammar.
+
+\paragraph{User message format.}
+\begin{lstlisting}
+Konteks Rujukan DBP:
+[Rujukan 1] Kategori: <category>
+Soalan: <question>
+Jawapan: <answer>
+
+[Rujukan 2] ... [Rujukan 3] ...
+
+Soalan:
+<user question>
+\end{lstlisting}
+
+\section{Hyper-parameters and deployment settings}\label{app:hparams}
+\begin{table}[H]
+\centering\small
+\caption{Fine-tuning and decoding settings (from the training script and deployment documentation).}
+\begin{tabularx}{\columnwidth}{@{}>{\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Setting & Value \\
+\midrule
+Method & QLoRA (4-bit base), Unsloth + TRL \\
+Base model & Qwen3-14B (4-bit base; adapter configuration verified) \\
+LoRA rank / alpha / dropout & 32 / 32 / 0 \\
+Target modules & q, k, v, o, gate, up, down projections \\
+Learning rate / schedule & $2\times10^{-4}$ / linear, 20 warm-up steps \\
+Optimiser / weight decay & 8-bit AdamW / 0.01 \\
+Batch (per device $\times$ accumulation) & $2\times4$ (effective 8) \\
+Epochs / max length & 2 / 2{,}048 tokens \\
+Loss mask & assistant turn only (reasoning + answer) \\
+Seed & 3407 (single seed) \\
+Decoding & temperature 0.1, top-$p$ 0.8, repetition penalty 1.1 \\
+Retrieval & BGE-M3 dense, 15 candidates (40 if weak), BGE-Reranker-v2-M3, up to 6 chunks \\
+Serving & vLLM with LoRA enabled, OpenAI-compatible API \\
+GPU & one NVIDIA H200 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Structure of a training example}\label{app:example}
+A grounded training example has three messages. \textbf{System:} the prompt above. \textbf{User:} three reference records in the format above followed by the question. \textbf{Assistant:} a \texttt{<think>} block of four numbered lines (question restated with its category; which reference is closest and that the others are less relevant; the key point; a conclusion that the answer is built from the closest reference without adding information) followed by the answer. In the insufficient-evidence variant the user message omits the gold record and the assistant message is the fixed statement of Appendix~\ref{app:prompts}. We do not reproduce a record here because the advisory data are subject to the data owner's release terms.
+
+\section{Evaluation checklist}\label{app:checklist}
+\begin{table}[H]
+\centering\small
+\caption{Checklist used to decide whether a grounded-QA evaluation is ready to report.}
+\begin{tabularx}{\columnwidth}{@{}>{\raggedright\arraybackslash}X >{\centering\arraybackslash}p{1.6cm} >{\centering\arraybackslash}p{1.5cm}@{}}
+\toprule
+Item & Status & Where \\
+\midrule
+Context contains the answer for the oracle condition & proxy only & Sec.~\ref{sec:design} \\
+Near-duplicate rate measured (lexical) and threshold checked against answer agreement & done & Sec.~\ref{sec:eval} \\
+Unanswerable items built (300 gold-removed; human answerability review of 100 items by one rater; 10 out-of-scope) & done (one rater) & Sec.~\ref{sec:ratings} \\
+Results stratified by similarity and category & done & Sec.~\ref{sec:comparison} \\
+Confidence intervals and paired tests with Holm correction & done & Sec.~\ref{sec:comparison} \\
+Multiple seeds & not done & Sec.~\ref{sec:design} \\
+Expert ratings with agreement (two raters, blind to arm) & done & Sec.~\ref{sec:ratings} \\
+Refusal ablation & done & Sec.~\ref{sec:ablation} \\
+Run configuration fixed (base model, 6{,}000 examples, seed, SHA-256) & done & Sec.~\ref{sec:training} \\
+No-generator and similarity-threshold baselines & done & Sec.~\ref{sec:comparison} \\
+Training set excludes evaluation records and near-duplicates (verified) & done & Sec.~\ref{sec:contam} \\
+Deployment audit with manual review (earlier adapter) & done & Sec.~\ref{sec:audit} \\
+Data access statement (restricted data; aggregate reporting, identifier-only manifests) & done & Data avail. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Glossary of category labels}\label{app:glossary}
+\begin{table}[H]
+\centering\small
+\caption{Category labels used by the advisory service.}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Label & Meaning \\
+\midrule
+\textit{Tatabahasa} & grammar and sentence construction \\
+\textit{Istilah} & terminology and term formation \\
+\textit{Makna} & meaning of words and expressions \\
+\textit{Ejaan} & spelling \\
+\textit{Terjemahan} & translation \\
+\textit{Lain-lain} & other \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+
+\EOD
+\end{document}
