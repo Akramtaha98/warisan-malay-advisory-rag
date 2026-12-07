@@ -5,7 +5,7 @@
 ### Leakage-Aware Evaluation of Retrieval-Augmented Language Models for Malay Language Advisory Question Answering
 
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](#quick-start)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](code/LICENSE)
 [![Model](https://img.shields.io/badge/model-Qwen3--14B%20%2B%20QLoRA-blueviolet)](#evaluation-design)
 [![Language](https://img.shields.io/badge/language-Malay-orange)](#why-this-repository-exists)
 [![Status](https://img.shields.io/badge/paper-submitted%20to%20IEEE%20Access-lightgrey)](#citation)
@@ -119,7 +119,11 @@ flowchart LR
 │   │   ├── make_annotation_pack.py  blinded expert-rating pack (annotators only)
 │   │   ├── analyze_annotations.py   agreement, scores by condition and arm, over-abstention
 │   │   ├── make_manifests.py        identifier-only split manifests
-│   │   ├── make_figures.py  fig_conditions.py
+│   │   ├── verify_exclusion.py      audit: eval ids vs training ids; shown passages that are training records (aggregate)
+│   │   ├── verify_ablation_pair.py  check a refusal build and a --no-refusal build differ only in refusal examples
+│   │   ├── make_passage_review_pack.py  two-rater passage-sufficiency sheets (question + shown passages only)
+│   │   ├── analyze_passage_review.py    false refusals / unsupported answers for base, adapter, similarity gate
+│   │   ├── simfeat.py  make_figures.py  fig_conditions.py  fig_design.py
 │   ├── scripts/provenance.sh        adapter identity, file sizes, checksums, versions
 │   ├── docs/rater_instructions_v2.txt
 │   ├── requirements.txt  .gitignore  LICENSE
@@ -142,24 +146,37 @@ Serve the base model and adapter with vLLM (OpenAI-compatible endpoint, port 800
 
 ```bash
 # 1. build contexts, generate arms A-D, score
-python code/src/run_eval.py --help
+python src/run_eval.py --help
 
 # 2. paired contrasts, per-category and abstention analysis
-python code/src/extra_analysis.py --preds eval_out/preds.jsonl --ctx eval_out/contexts.jsonl --out eval_out/extra.json
+python src/extra_analysis.py --preds eval_out/preds.jsonl --ctx eval_out/contexts.jsonl --out eval_out/extra.json
 
 # 3. training/test overlap check, then the clean subset
-python code/src/check_overlap.py --train <train_data.jsonl> --ctx eval_out/contexts.jsonl --name cluster --out overlap_out
-python code/src/extra_analysis.py --preds eval_out/preds.jsonl --ctx eval_out/contexts.jsonl \
+python src/check_overlap.py --train <train_data.jsonl> --ctx eval_out/contexts.jsonl --name cluster --out overlap_out
+python src/extra_analysis.py --preds eval_out/preds.jsonl --ctx eval_out/contexts.jsonl \
   --only-ids overlap_out/clean_ids_cluster.txt --out eval_out/extra_clean.json
 
 # 4. baselines
-python code/src/retrieval_baselines.py --export <export_dir> --ctx eval_out/contexts.jsonl --out eval_out/baselines.json --rerank
-python code/src/threshold_baseline.py --ctx eval_out/contexts.jsonl eval_out_doc/contexts.jsonl --name cluster doc
+python src/retrieval_baselines.py --export <export_dir> --ctx eval_out/contexts.jsonl --out eval_out/baselines.json --rerank
+python src/threshold_baseline.py --ctx eval_out/contexts.jsonl eval_out_doc/contexts.jsonl --name cluster doc
 
 # 5. clean retrain (GPU)
-python code/src/build_clean_train.py --export <export_dir> --emb <embeddings.npy> --eval-ctx eval_out/contexts.jsonl eval_out_doc/contexts.jsonl --out train_clean
-python code/src/train_clean_adapter.py --data train_clean --out qwen_dbp_v4_clean
+python src/build_clean_train.py --export <export_dir> --emb <embeddings.npy> --eval-ctx eval_out/contexts.jsonl eval_out_doc/contexts.jsonl --out train_clean
+python src/train_clean_adapter.py --data train_clean --out qwen_dbp_v4_clean
+
+# 6. audits (aggregate output only)
+python src/verify_exclusion.py --train train_clean/train_ids.txt --eval manifests/eval_ids_cluster.txt manifests/eval_ids_doc.txt \
+  --ctx eval_out/contexts.jsonl eval_out_doc/contexts.jsonl --name cluster doc --out results/v4/exclusion_audit.json
+python src/build_clean_train.py ... --no-refusal --out train_noref        # fixed builder: per-record seeds
+python src/verify_ablation_pair.py --a train_clean/train.jsonl --b train_noref/train.jsonl --refusals train_clean/refusal_ids.txt
+
+# 7. two-rater passage-sufficiency review (not yet run for the paper)
+python src/make_passage_review_pack.py --ctx eval_out/contexts.jsonl eval_out_doc/contexts.jsonl --name cluster doc \
+  --preds eval_out/preds.jsonl eval_out_doc/preds.jsonl --out passage_pack
+python src/analyze_passage_review.py --r1 r1.csv --r2 r2.csv --key passage_pack/key_PRIVATE.csv --ctx ... --name cluster doc --preds ... --gate <thr_cluster> <thr_doc>
 ```
+
+`run_eval.py score` rejects missing, duplicate or incomplete predictions (`--allow-partial` to override). The v4 adapters were built before the per-record-seed fix; the paper reports the refusal ablation as a single-seed observed comparison.
 
 ## Reproducibility
 
@@ -179,8 +196,8 @@ The 43-case deployment audit in the paper was run on an earlier adapter (v1-v3, 
 Run the pack and analysis in this order (annotators receive `ratings_template.csv` only; the blinding key stays with the first author):
 
 ```bash
-python code/src/make_annotation_pack.py --ctx eval_out/contexts.jsonl --preds eval_out/preds.jsonl --out annotation_pack
-python code/src/analyze_annotations.py --r1 rater1.csv --r2 rater2.csv --key key_PRIVATE.csv \
+python src/make_annotation_pack.py --ctx eval_out/contexts.jsonl --preds eval_out/preds.jsonl --out annotation_pack
+python src/analyze_annotations.py --r1 rater1.csv --r2 rater2.csv --key key_PRIVATE.csv \
   --answer answerability.csv --out ratings_summary.json --boot 10000
 ```
 
@@ -213,6 +230,6 @@ Do **not** commit DBP text or anything derived from it: contexts, predictions, t
 
 ## License and contact
 
-Code is released under the [MIT License](LICENSE). The DBP records are not covered by it.
+Code is released under the [MIT License](code/LICENSE). The DBP records are not covered by it.
 
 **Akram Taha Zeyad** · akram.t.zeyad@uotechnology.edu.iq · [ORCID](https://orcid.org/0009-0002-4020-8060)

@@ -271,12 +271,37 @@ def generate(a):
 
 
 # ---------------------------------------------------------------- scoring
-def score(preds, ctx, quiet=False):
-    _n_inc = sum(is_incomplete(d["raw"]) for d in map(json.loads, open(preds)))
-    if _n_inc:
-        print(f"WARNING: {_n_inc} incomplete outputs (cut-off <think>) are still in {preds}; re-run generate before reporting", flush=True)
+def check_preds(P, meta, allow_partial=False):
+    """Refuse to score duplicate, incomplete or missing predictions (unless allow_partial)."""
+    problems = []
+    keys = [(d["id"], d["condition"], d["arm"]) for d in P]
+    dup = len(keys) - len(set(keys))
+    if dup:
+        problems.append(f"{dup} duplicate (id, condition, arm) predictions")
+    inc = sum(is_incomplete(d["raw"]) for d in P)
+    if inc:
+        problems.append(f"{inc} incomplete outputs (cut-off <think> or [ERROR])")
+    have = set(keys)
+    for arm in sorted({d["arm"] for d in P}):
+        ctx_arm = arm.endswith("_ctx")
+        exp = {(i, c, arm) for (i, c), r in meta.items() if ctx_arm or c == "pool_retrieved"}
+        miss = exp - have
+        if miss:
+            problems.append(f"{len(miss)} missing predictions for arm {arm} (expected {len(exp)})")
+        extra = {k for k in have if k[2] == arm} - exp
+        if extra:
+            problems.append(f"{len(extra)} predictions for arm {arm} without a matching context row")
+    if problems:
+        msg = "; ".join(problems)
+        if not allow_partial:
+            raise SystemExit(f"score: refusing to score: {msg}. Re-run generate, or pass --allow-partial for a descriptive run that must not be reported.")
+        print(f"WARNING (allow-partial): {msg}", flush=True)
+
+
+def score(preds, ctx, quiet=False, allow_partial=False):
     meta = {(r["id"], r["condition"]): r for r in map(json.loads, open(ctx))}
     P = [json.loads(l) for l in open(preds)]
+    check_preds(P, meta, allow_partial)
     out = {}
     pr = lambda *s: None if quiet else print(*s)
     pr("== Answer quality (oracle / pool_retrieved): chrF, ROUGE-L, F1 with 95% bootstrap CI; and false-abstention rate")
@@ -351,7 +376,7 @@ if __name__ == "__main__":
     b = sp.add_parser("build"); b.add_argument("--export", required=True); b.add_argument("--out", default="eval_out"); b.add_argument("--n", type=int, default=300); b.add_argument("--split", choices=["cluster", "doc"], default="cluster")
     g = sp.add_parser("generate"); g.add_argument("--ctx", required=True); g.add_argument("--endpoint", required=True); g.add_argument("--base", required=True)
     g.add_argument("--ft", required=True); g.add_argument("--out", default="eval_out"); g.add_argument("--api-key", default=""); g.add_argument("--workers", type=int, default=16); g.add_argument("--max-tokens", type=int, default=2048)
-    s = sp.add_parser("score"); s.add_argument("--preds", required=True); s.add_argument("--ctx", required=True)
+    s = sp.add_parser("score"); s.add_argument("--preds", required=True); s.add_argument("--ctx", required=True); s.add_argument("--allow-partial", action="store_true")
     sp.add_parser("selftest")
     a = ap.parse_args()
     if a.cmd == "build":
@@ -359,6 +384,6 @@ if __name__ == "__main__":
     elif a.cmd == "generate":
         generate(a)
     elif a.cmd == "score":
-        score(a.preds, a.ctx)
+        score(a.preds, a.ctx, allow_partial=a.allow_partial)
     else:
         selftest()
