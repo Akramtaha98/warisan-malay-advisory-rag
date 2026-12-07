@@ -1,0 +1,9 @@
+{
+ "global_step": 1500,
+ "epoch": 2.0,
+ "train_examples": 6000,
+ "val_examples": 300,
+ "base": "unsloth/Qwen3-14B-unsloth-bnb-4bit",
+ "seed": 3407,
+ "adapter_sha256": "591dbf1e5ee6901928fb943b897e976fa1e3ec583eb43cfff972c4952da6627c"
+}
